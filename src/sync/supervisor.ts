@@ -48,11 +48,16 @@ function macOneDriveRecovery(uid: number): OneDriveRecovery {
   };
 }
 
+// A tick that arrives far later than scheduled (or before the previous one)
+// means the host slept or the clock jumped.
+export function schedulingGap(lastTick: number, now: number, tickMs: number) {
+  return now - lastTick > Math.max(30_000, tickMs * 5) || now < lastTick;
+}
+
 // Exposed for deterministic sleep/wake tests. Large scheduling gaps grant one
 // grace window; old worker health is never promoted to a new observation.
 export function wakeGraceUntil(lastTick: number, now: number, tickMs: number, graceMs: number, current: number) {
-  return now - lastTick > Math.max(30_000, tickMs * 5) || now < lastTick
-    ? Math.max(current, now + graceMs) : current;
+  return schedulingGap(lastTick, now, tickMs) ? Math.max(current, now + graceMs) : current;
 }
 
 export async function runSupervisor(o: SupervisorOptions): Promise<void> {
@@ -74,7 +79,7 @@ export async function runSupervisor(o: SupervisorOptions): Promise<void> {
   let reason = state === "needs_attention" ? prior.reason : "startup";
   let child: ChildProcess | null = null;
   let startedAt = 0, lastCompletion = 0, lastTick = Date.now(), graceUntil = 0, nextStart = Date.now();
-  let stableSince = 0, stopAt = 0, shuttingDown = false, ticking = false, networkWaits = 0;
+  let stableSince = 0, stopAt = 0, shuttingDown = false, ticking = false, networkWaits = 0, lastWakeAt = 0;
   let oneDriveLaunchAttempted = prior?.brainId === o.brainId && prior.oneDriveLaunchAttempted === true;
   let checkingOneDrive = false;
   let lastStage: string | null = null, lastSuccessAt: string | null = prior?.lastSuccessAt ?? null;
@@ -133,14 +138,24 @@ export async function runSupervisor(o: SupervisorOptions): Promise<void> {
   };
   // Paced indefinitely without consuming the fault budget; a persistent
   // resolution failure still escalates through the doctor's sync_health check.
-  const dependencyWait = (oneDrive: boolean) => {
+  // "sleep": the worker's lifetime spanned a host sleep/wake. Its cycle timer
+  // counts time asleep, so a deadline on wake (or a dead socket afterwards)
+  // is not evidence of a hang. Power Nap DarkWakes recur every ~15 minutes
+  // and never last the minute needed to reset the budget, so counting these
+  // as faults parked sync in needs_attention overnight.
+  const waits = {
+    onedrive: ["onedrive_unavailable", "onedrive_wait"],
+    network: ["network_unavailable", "network_wait"],
+    sleep: ["sleep_interrupted", "sleep_wait"],
+  } as const;
+  const dependencyWait = (kind: keyof typeof waits) => {
     stableSince = 0;
     nextStart = Date.now() + networkRetryDelays[Math.min(networkWaits++, networkRetryDelays.length - 1)];
     state = "backoff";
-    reason = oneDrive ? "onedrive_unavailable" : "network_unavailable";
-    event(oneDrive ? "onedrive_wait" : "network_wait");
+    reason = waits[kind][0];
+    event(waits[kind][1]);
     void publish();
-    if (oneDrive) void reopenOneDriveIfClosed();
+    if (kind === "onedrive") void reopenOneDriveIfClosed();
   };
   const alive = (pid: number) => {
     try { process.kill(pid, 0); return true; } catch (e: any) { return e.code !== "ESRCH"; }
@@ -154,6 +169,7 @@ export async function runSupervisor(o: SupervisorOptions): Promise<void> {
     if (shuttingDown) return;
     startedAt = lastCompletion = Date.now(); stableSince = 0; lastStage = "sync.starting";
     state = "starting"; reason = "awaiting_progress";
+    const workerStartedAt = startedAt;
     const worker = spawn(process.execPath, o.worker, { stdio: "inherit", env: process.env });
     child = worker;
     event("worker_started");
@@ -163,6 +179,9 @@ export async function runSupervisor(o: SupervisorOptions): Promise<void> {
       child = null;
       event("worker_exited");
       if (shuttingDown) return;
+      // The exit can arrive before the first post-wake tick records the gap.
+      const slept = lastWakeAt >= workerStartedAt || schedulingGap(lastTick, Date.now(), tickMs);
+      if (state === "stopping" && reason === "progress_timeout" && slept) { dependencyWait("sleep"); return; }
       if (state === "stopping" || signal || code === 0) {
         failed(state === "stopping" ? reason : signal ? "worker_signal" : "unexpected_exit"); return;
       }
@@ -177,7 +196,10 @@ export async function runSupervisor(o: SupervisorOptions): Promise<void> {
             (health.networkRetryable == null && retryableConnectionCode({
               message: health.error, code: health.errorCode,
             }) !== null));
-        if (oneDrive || network) dependencyWait(oneDrive); else failed("worker_error");
+        if (oneDrive || network) dependencyWait(oneDrive ? "onedrive" : "network");
+        // Health may be missing if the timeout's one-second exit fallback won.
+        else if (slept) dependencyWait("sleep");
+        else failed("worker_error");
       });
     });
     void publish();
@@ -187,7 +209,9 @@ export async function runSupervisor(o: SupervisorOptions): Promise<void> {
     state = "stopping"; reason = why; stopAt = Date.now();
     event("stop_requested"); child.kill("SIGTERM"); void publish();
   };
-  const onWake = () => { graceUntil = Date.now() + wakeGraceMs; stableSince = 0; event("wake_grace"); };
+  const onWake = () => {
+    lastWakeAt = Date.now(); graceUntil = lastWakeAt + wakeGraceMs; stableSince = 0; event("wake_grace");
+  };
   const onRetry = () => {
     if (state !== "needs_attention") return;
     attempts = 0; attentionId = null; state = "backoff"; nextStart = Date.now();
@@ -200,6 +224,7 @@ export async function runSupervisor(o: SupervisorOptions): Promise<void> {
   // or read cannot disable the independent deadline or forced termination.
   const tick = () => {
     const now = Date.now();
+    if (schedulingGap(lastTick, now, tickMs)) lastWakeAt = now;
     graceUntil = wakeGraceUntil(lastTick, now, tickMs, wakeGraceMs, graceUntil); lastTick = now;
     if (child && state === "stopping" && now - stopAt >= stopGraceMs) {
       child.kill("SIGKILL"); // The close event, not this signal, permits replacement.

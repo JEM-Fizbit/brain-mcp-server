@@ -14,7 +14,7 @@ async function waitFor(fn, ms=12000) {
   throw Error('condition timed out');
 }
 async function json(file) {try{return JSON.parse(await fs.readFile(file,'utf8'));}catch{return null;}}
-async function fixture(t,mode,{oneDriveRunning = false} = {}) {
+async function fixture(t,mode,{oneDriveRunning = false, wakePerWorker = 0} = {}) {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'sync-supervisor-')); const brainDir=path.join(root,'brain');
   await fs.mkdir(brainDir);await fs.writeFile(path.join(brainDir,'NOW.md'),'Local work survives\n');
   await fs.writeFile(path.join(brainDir,'00_loader.md'),'Loader\n');
@@ -52,6 +52,11 @@ async function fixture(t,mode,{oneDriveRunning = false} = {}) {
     } else if(${JSON.stringify(mode)}==='mixed-network'){
       LocalSyncAgent.prototype.syncOnce=async()=>{throw new AggregateError([
         Object.assign(new Error(''),{code:'ETIMEDOUT'}),Object.assign(new Error(''),{code:'28P01'})]);};
+    } else if(${JSON.stringify(mode)}==='hang'&&a.length<=4){
+      // Asynchronous stall: the worker's own (short) cycle deadline fires and it exits.
+      // Later workers keep the normal deadline so a slow healthy cycle under load passes.
+      process.env.BRAIN_SYNC_CYCLE_TIMEOUT_MS='300';
+      LocalSyncAgent.prototype.syncOnce=()=>new Promise(()=>{});
     } else if(${JSON.stringify(mode)}==='network'&&a.length<=4){
       const errors=['getaddrinfo ENOTFOUND db.invalid','Connection terminated due to connection timeout','Query read timeout','connect ECONNREFUSED 127.0.0.1:6543'];
       LocalSyncAgent.prototype.syncOnce=async()=>{throw Error(errors[a.length-1]);};
@@ -62,7 +67,21 @@ async function fixture(t,mode,{oneDriveRunning = false} = {}) {
   const harness=path.join(root,'supervisor.mjs');
   await fs.writeFile(harness,`import {runSupervisor} from ${JSON.stringify(url('supervisor'))};
     import fs from 'node:fs/promises';
+    import {readFileSync} from 'node:fs';
     const marker = ${JSON.stringify(marker)};
+    // One in-process wake notification shortly after each of the first N workers starts,
+    // as Power Nap delivers a DarkWake during a stalled cycle. Emitting in-process avoids
+    // racing the supervisor's SIGUSR2 handler installation.
+    const wakePerWorker = ${JSON.stringify(wakePerWorker)};
+    if (wakePerWorker) {
+      let seen = 0;
+      const poll = setInterval(() => {
+        let n = 0; try { n = JSON.parse(readFileSync(marker, 'utf8')).length; } catch {}
+        if (n > seen) { seen = n; if (n <= wakePerWorker) setTimeout(() => process.emit('SIGUSR2'), 50); }
+        if (n > wakePerWorker) clearInterval(poll);
+      }, 20);
+      poll.unref();
+    }
     const options = ${JSON.stringify({brainId:'fixture',healthFile:health,lockFile:state+'.lock',
       worker:['--import',preload,new URL('../dist/sync/cli.js',import.meta.url).pathname,'watch'],
       tickMs:25,deadlineMs:1500,stopGraceMs:100,wakeGraceMs:1500,stableMs:200,retryDelays:[60,120],networkRetryDelays:[50,100]})};
@@ -111,6 +130,26 @@ test('one successful cycle followed by a freeze cannot reset the retry budget',a
  assert.equal(d.attempts,2);assert.equal((await json(f.marker)).length,3);
  assert.ok(d.history.some(e=>e.kind==='progress_restored'));
  assert.ok(!d.history.some(e=>e.kind==='recovered'));
+});
+
+test('cycle timeouts spanning a wake wait without spending the budget (2 Dec 2026 DarkWake stall)',async t=>{
+ const f=await fixture(t,'hang',{wakePerWorker:4});
+ const d=await waitFor(async()=>{const d=await f.report();return d?.state==='running'&&d.lastSuccessAt&&d;});
+ const trail=JSON.stringify(d.history.map(e=>e.kind));
+ assert.equal(d.attempts,0,trail);
+ assert.equal(d.history.filter(e=>e.kind==='sleep_wait').length,4,trail);
+ assert.ok(!d.history.some(e=>e.kind==='retry_scheduled'||e.kind==='needs_attention'),trail);
+ assert.equal((await json(f.marker)).length,5);
+ assert.equal(await fs.readFile(path.join(f.brainDir,'NOW.md'),'utf8'),'Local work survives\n');
+ assert.equal(await fs.readFile(path.join(f.brainDir,'remote.md'),'utf8'),'Remote change\n');
+});
+
+test('an awake cycle timeout still spends the budget',async t=>{
+ const f=await fixture(t,'hang');
+ const d=await waitFor(async()=>{const d=await f.report();return d?.state==='needs_attention'&&d;},20000);
+ assert.equal(d.attempts,2);assert.equal((await json(f.marker)).length,3);
+ assert.ok(d.history.some(e=>e.kind==='retry_scheduled'));
+ assert.ok(!d.history.some(e=>e.kind==='sleep_wait'));
 });
 
 test('sleep/wake grace lets a suspended worker resume without a false restart',async t=>{
