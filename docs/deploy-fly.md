@@ -1,5 +1,24 @@
 # Fly Deployment
 
+## JEM VM right-sized to 512 MB — 2 December 2026
+
+The November Fly invoice was $15.39. Two always-on shared-cpu-1x 1 GB machines
+in `lhr` made up $15.19 of it, and extra RAM alone was $10.21. Thirty-day metrics
+for `jem-brain-mcp` showed 256 MB used at peak and 0.16% CPU. At 09:50 UTC the
+running machine was resized from 1 GB to 512 MB with `fly scale memory 512`. It
+kept the same v1.16.4 image, and [fly.toml](../fly.toml) now matches. The
+expected saving is about $3.40 a month.
+
+Checks after the resize all passed: health, the 401 on unauthenticated `/mcp`,
+an authenticated read and the JEM Doctor. A 500-result search across all Brain
+files, sources and history ran during five minutes of one-second sampling. The
+Node process peaked at 96 MB and free memory never fell below 332 MB of 461 MB.
+`brain_semantic_index` cannot run on this machine, because it is an
+operator-workspace operation. It was rebuilt locally through the stdio
+connector: 666 chunks, nothing skipped. `ers-brain-mcp` keeps its own
+`fly.toml` and was not changed. `miladvector` stays at 1 GB, which its 812 MB
+peak needs.
+
 ## Plain-language authentication alerts — v1.16.4, 15 November 2026
 
 Both Brain servers run [annotated v1.16.4](https://github.com/JEM-Fizbit/brain-mcp-server/tree/v1.16.4).

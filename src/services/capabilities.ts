@@ -90,7 +90,22 @@ export function assertOperationSupported(
 ): OperationCapability {
   const capability = operationCapability(brain, role, store, tool, variant);
   if (!capability.supported) throw new OperationUnavailableError({ code: capability.reason_code, operation: tool,
-    brain_id: brain.id, capability, observation: "unobserved",
-    next: "Use brain_describe and brain_prepare_ingest to select the operator workflow. No writes occurred." });
+    brain_id: brain.id, capability, observation: "unobserved", next: refusalNext(capability.reason_code, tool) });
   return capability;
+}
+
+// The refusal must name the route that works, not only a discovery tool: an
+// agent that has both connectors should retry on the one that can execute.
+function refusalNext(reason: OperationCapability["reason_code"], tool: BrainToolName): string {
+  const ingestion = tool === "brain_ingest" || tool === "brain_ingest_complete";
+  if (reason === "operator_surface_required") {
+    return `This endpoint has no local Brain files. Call ${tool} on the operator workspace instead: the local stdio connector`
+      + " running on the machine that holds this Brain's folder (commonly named brain-local)."
+      + (ingestion ? " Call brain_prepare_ingest there first to select the operator workflow." : "")
+      + " No writes occurred.";
+  }
+  if (reason === "revision_store_required") {
+    return `${tool} needs a revision-backed Brain store; call it on the hosted connector for this Brain. No writes occurred.`;
+  }
+  return "Hosted source ingestion is not enabled for this Brain; use brain_prepare_ingest to select the operator workflow. No writes occurred.";
 }

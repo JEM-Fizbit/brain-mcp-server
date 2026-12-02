@@ -71,5 +71,7 @@ primary_region = "lhr"
   cpu_kind = "shared"
   cpus = 1
   # 512 MB since 2026-12-02: 30-day peak was 257 MB, so 1 GB was ~$3.40/month idle.
-  # Raise again if `brain_semantic_index` or a larger Brain hits OOM.
+  # Post-resize, a full-archive search peaked the Node process at 96 MB. Semantic
+  # indexing and inbox/ingest jobs never run here (operator workspace only).
+  # Raise again if Fly reports an OOM kill or memory nears the limit.
   memory = "512mb"

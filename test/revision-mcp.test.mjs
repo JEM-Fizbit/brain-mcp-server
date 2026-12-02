@@ -1021,6 +1021,9 @@ test("capability discovery agrees with unsupported semantic and inbox execution"
     const refused = await callRawTool(harness, operation, operation === "brain_semantic_search" ? { query: "example" } : {});
     assert.equal(refused.isError, true);
     assert.match(refused.content[0].text, /operator_surface_required/);
+    assert.match(refused.content[0].text, new RegExp(`Call ${operation} on the operator workspace`));
+    assert.match(refused.content[0].text, /local stdio connector/);
+    assert.doesNotMatch(refused.content[0].text, /brain_prepare_ingest/);
   }
   const context = await callRawTool(harness, "brain_load_context");
   assert.equal(context.structuredContent.observations.inbox.state, "unobserved");
