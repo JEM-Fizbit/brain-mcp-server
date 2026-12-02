@@ -70,4 +70,6 @@ primary_region = "lhr"
 [vm]
   cpu_kind = "shared"
   cpus = 1
-  memory = "1gb"
+  # 512 MB since 2026-12-02: 30-day peak was 257 MB, so 1 GB was ~$3.40/month idle.
+  # Raise again if `brain_semantic_index` or a larger Brain hits OOM.
+  memory = "512mb"
