@@ -195,6 +195,7 @@ export class PgSemanticIndex {
     );
     const contents = new Map<string, string | null>();
     const hits: SemanticHit[] = [];
+    const seen = new Set<string>();
     for (const row of rows.rows) {
       const filename = row.scope === "brain" ? row.document_key : row.document_key.replace(/#[^#]*$/, "");
       if (row.scope === "brain" && options.visibleFiles && !options.visibleFiles.has(filename)) continue;
@@ -210,6 +211,10 @@ export class PgSemanticIndex {
       const text = raw.trim();
       // A chunk holding only headings answers nothing; skip it rather than spend a result slot.
       if (!text || isHeadingOnly(text)) continue;
+      // The same source text can sit under two artifacts with one display path; show it once.
+      const identity = `${row.scope}:${filename}:${row.char_start}:${row.char_end}:${row.document_sha256}`;
+      if (seen.has(identity)) continue;
+      seen.add(identity);
       hits.push({
         scope: row.scope, filename, chunkOrdinal: row.chunk_ordinal, heading: row.heading,
         lineNumber: lineNumberAt(content, row.char_start + raw.length - raw.trimStart().length),

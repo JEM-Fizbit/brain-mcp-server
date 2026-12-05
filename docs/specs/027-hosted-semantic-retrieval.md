@@ -65,14 +65,16 @@ real cost is that the fallback fails silently whenever the wording differs.
   model, in one extra embeddings call per search. Passages within 0.10 of the
   best one are kept, together with the heading or table header above them, and
   gaps are marked `…`. Nothing is cut blindly:
-  - chunks under 600 characters or with fewer than three passages are shown
-    whole;
-  - so are chunks where the kept passages already hold 75% of the text;
+  - chunks under 600 characters or with a single passage are shown whole;
+  - so are chunks where the kept passages already hold 90% of the text;
   - so is everything if scoring fails;
   - each trim reports how many passages it left out.
 
-  Chunks holding only headings are skipped. Line numbers point at the first
-  kept passage.
+  Chunks holding only headings are skipped, and identical source chunks stored
+  under two artifacts are shown once. Line numbers point at the first kept
+  passage. Tuned on live scores (v1.17.2): curated sections usually score
+  within the margin and stay whole; trims mostly remove PDF page furniture and
+  neighbouring sections.
 - **Scope:** curated Brain files plus the source archive. Exclude operational and
   archive files (the same rule as search), sync-recovery copies, and any source
   category listed in `BRAIN_SEMANTIC_EXCLUDE_SOURCE_CATEGORIES` (default

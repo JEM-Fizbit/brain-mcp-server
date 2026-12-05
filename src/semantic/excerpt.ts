@@ -12,11 +12,11 @@ import type { SemanticHit } from "./store.js";
  * every trim says how many passages it left out.
  */
 export const EXCERPT_MIN_CHARS = 600;
-export const EXCERPT_MIN_PASSAGES = 3;
+export const EXCERPT_MIN_PASSAGES = 2;
 /** Keep passages whose similarity is within this of the best passage. */
 export const EXCERPT_MARGIN = 0.1;
 /** If the kept passages already hold this share of the text, show it whole. */
-export const EXCERPT_KEEP_WHOLE_RATIO = 0.75;
+export const EXCERPT_KEEP_WHOLE_RATIO = 0.9;
 /** Upper bound on passages scored per search (one embeddings request). */
 export const EXCERPT_MAX_PASSAGES = 200;
 
