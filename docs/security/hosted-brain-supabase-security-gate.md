@@ -15,6 +15,18 @@
 
 ## Gate Decision
 
+### Hosted semantic retrieval — 5 December 2026
+
+John approved the spec 027 migration for JEM only.
+`2026-12-05_001_semantic_chunks.sql` was applied through the JEM administration
+CLI. It installs `vector` 0.8.2 in the `extensions` schema and adds the private
+`brain.semantic_chunks` table, which holds embeddings and offsets and no chunk
+text. Fresh read-only gate: 21/21 Brain tables with RLS, zero client/public Brain
+grants, zero non-runtime Brain policies. The new table has one
+`brain_runtime`-only policy and runtime SELECT/INSERT/UPDATE/DELETE. Security
+Advisor reports no issues. ERS is unchanged until its AI-tool inventory entry
+exists.
+
 ### Direct session source ingestion — 3 November 2026
 
 John separately approved activation and installation of each existing matching
