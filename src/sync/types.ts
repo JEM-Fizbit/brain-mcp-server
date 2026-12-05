@@ -142,7 +142,7 @@ export interface SearchResult {
   lineNumber: number;
   line: string;
   score: number;
-  mechanism: "exact_phrase" | "normalized_phrase" | "compact_phrase" | "token_match" | "path_match" | "fts";
+  mechanism: "exact_phrase" | "normalized_phrase" | "compact_phrase" | "token_match" | "path_match" | "fts" | "semantic";
 }
 
 export interface ChangeRecord {

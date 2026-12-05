@@ -610,6 +610,44 @@ async function checkPostgresSummary() {
   );
 }
 
+// Spec 027: report-only view of the hosted semantic index. It is info, never an
+// operator alarm: the hosted process reconciles on its own, and a stale count
+// that does not shrink points to `semantic_reconcile_failed` in the Fly logs.
+async function checkSemanticIndex() {
+  if (!doctorPool) return;
+  try {
+    await readSemanticIndexStatus();
+  } catch (error) {
+    // Never let this report-only check take down the doctor run.
+    addCheck("semantic_index", "info", { brainId, state: "unreadable", errorClass: error?.code ?? error?.name ?? "error" });
+  }
+}
+
+async function readSemanticIndexStatus() {
+  const installed = await doctorPool.query("select to_regclass('brain.semantic_chunks') is not null as installed");
+  if (!installed.rows[0]?.installed) {
+    addCheck("semantic_index", "info", { brainId, state: "not_installed" });
+    return;
+  }
+  const [{ semanticConfig }, { PgSemanticIndex }] = await Promise.all([
+    import("../dist/semantic/config.js"),
+    import("../dist/semantic/store.js"),
+  ]);
+  const config = semanticConfig();
+  const readOnlyProvider = {
+    model: config.model,
+    dims: config.dims,
+    embed: async () => { throw new Error("the doctor never embeds"); },
+  };
+  const status = await new PgSemanticIndex(doctorPool, readOnlyProvider, config).status(brainId);
+  addCheck("semantic_index", status.stale === 0 && status.chunks > 0 ? "pass" : "info", {
+    brainId,
+    model: config.model,
+    state: status.chunks === 0 ? "not_built" : status.stale === 0 ? "current" : "stale_documents",
+    ...status,
+  });
+}
+
 function delay(ms) {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
@@ -1926,6 +1964,7 @@ try {
     timedCheck("launchd", checkLaunchd),
     timedCheck("fly_status", checkFlyStatus),
     timedCheck("pooler_config", checkPoolerConfig),
+    timedCheck("semantic_index", checkSemanticIndex),
   ]);
 } finally {
   await doctorPool?.end().catch(() => undefined);

@@ -136,7 +136,7 @@ Call `brain_describe({brain_id})`. Its structured response contains `capabilitie
 | Operation | Filesystem endpoint | Hosted revision endpoint |
 |---|---|---|
 | Inbox scan and related nudge | Read the configured operator inbox; report a measured count or failed scan | Unsupported on this endpoint; local inbox remains unobserved |
-| Semantic search / index | Existing local index / explicit derived-index write | Operator workspace required; no implicit hosted vector service |
+| Semantic search / index | Unsupported (`revision_store_required`); use `brain_search` | pgvector index when the deployment enables it (spec 027); otherwise `semantic_index_not_enabled` |
 | Ingest analysis | Read-only analysis | Read-only analysis |
 | Ingest source path / complete | Configured local source workflow | Legacy filesystem tools unsupported; prefer the enabled direct session lane, otherwise the operator workflow |
 | Conflict resolution / restore | Requires a revision provider | Revision-backed operation |
@@ -145,7 +145,7 @@ Support does not grant permission. Role authorization does not prove support. Ap
 
 `brain_load_context` exposes inbox observation state independently from capability. An unsupported or failed scan is never count zero. Supported scans include count and observation time; permanent unsupported checks do not emit a text warning every session. Unsupported execution returns `isError` plus a structured reason and workflow pointer before mutation.
 
-Semantic search never silently builds an index. A missing index returns `semantic_index_missing`; an explicit `brain_semantic_index` is a derived-index write.
+Where a hosted deployment enables semantic retrieval (spec 027), the hosted process keeps the derived pgvector index current in the background; writes never wait on it. `brain_semantic_index` is an explicit owner-only reconcile (a derived-index write) and `brain_semantic_search` reads the index. `brain_search` fuses semantic matches into keyword results and, if the embedding provider fails, returns keyword results with a visible notice. Disabled deployments refuse both semantic tools with `semantic_index_not_enabled` before any write.
 
 ## Preflight response parity (v1.11.1)
 

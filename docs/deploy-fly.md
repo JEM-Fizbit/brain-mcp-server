@@ -412,6 +412,7 @@ db/migrations/2026-08-22_001_source_reference_identity.sql
 db/migrations/2026-08-25_001_entra_access_grants.sql
 db/migrations/2026-10-22_001_brain_write_admission.sql
 db/migrations/2026-10-23_001_monitor_installations.sql
+db/migrations/2026-12-05_001_semantic_chunks.sql
 db/migrations/20260911113912_resumable_local_ingestion.sql
 db/seeds/2026-06-14_001_bootstrap_pilot_brain.sql
 db/seeds/2026-06-24_001_bootstrap_ers_brain_pilot.sql
@@ -420,7 +421,7 @@ docs/security/hosted-brain-supabase-security-gate.md
 
 Migration `003` creates a no-login `brain_runtime` role with Brain-schema table grants and matching RLS policies. Create a separate login role/user for the hosted runtime, grant it membership in `brain_runtime`, and use that login in `BRAIN_REVISION_DATABASE_URL`. For Supabase pooler URLs, preserve the tenant suffix in the username format, for example `brain_runtime_user.<project-ref>`. Keep the database owner and Supabase service-role database credentials for administration only.
 
-The migrations above are the complete current sequence and must be applied in filename order. The 2026-07-17 migration adds only a tombstone-filtered GIN full-text index over private revision content. The 2026-08-19 migration adds the private, runtime-only `brain.sync_heartbeats` current-state table and a small partial index for hosted operational telemetry; it does not delete historical heartbeat events. The 2026-08-22 migration adds portable source-reference identity fields and the private, runtime-only `brain.source_brain_links` table without invalidating existing source or artifact rows. The 2026-08-25 migration adds tenant-stable principals, current grant status/version fields and the private append-only access audit. Apply and security-check each migration separately on every deployment database.
+The migrations above are the complete current sequence and must be applied in filename order. The 2026-07-17 migration adds only a tombstone-filtered GIN full-text index over private revision content. The 2026-08-19 migration adds the private, runtime-only `brain.sync_heartbeats` current-state table and a small partial index for hosted operational telemetry; it does not delete historical heartbeat events. The 2026-08-22 migration adds portable source-reference identity fields and the private, runtime-only `brain.source_brain_links` table without invalidating existing source or artifact rows. The 2026-08-25 migration adds tenant-stable principals, current grant status/version fields and the private append-only access audit. The 2026-12-05 migration installs `vector` in the `extensions` schema and adds the private, runtime-only `brain.semantic_chunks` table (embeddings and offsets, no chunk text); it is inert until the deployment sets `BRAIN_SEMANTIC_BACKEND=pgvector` (spec 027). Apply and security-check each migration separately on every deployment database.
 
 After the 2026-08-19 migration, require the doctor to report
 `sync_heartbeat.details.storageMode=current_state` and prove a fresh state row

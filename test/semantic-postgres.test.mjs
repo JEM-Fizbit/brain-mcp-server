@@ -1,0 +1,85 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { FakeEmbeddingProvider } from './semantic-fake-provider.mjs';
+
+const url = process.env.BRAIN_SEMANTIC_TEST_DATABASE_URL;
+const dist = new URL('../dist/', import.meta.url);
+const { PostgresRevisionStore } = await import(new URL('sync/postgres-revision-store.js', dist));
+const { PgSemanticIndex } = await import(new URL('semantic/store.js', dist));
+const { semanticConfig } = await import(new URL('semantic/config.js', dist));
+const sha = text => createHash('sha256').update(text).digest('hex');
+
+test('pgvector index embeds live knowledge, hydrates current text and never shows stale or deleted rows', async t => {
+  if (!url) { t.skip('set BRAIN_SEMANTIC_TEST_DATABASE_URL to a disposable pgvector database'); return; }
+  const admin = new pg.Pool({ connectionString: url, max: 1 });
+  const schema = await admin.query("select to_regclass('brain.semantic_chunks') as t");
+  if (!schema.rows[0].t) {
+    // A vanilla cluster lacks Supabase's API roles, which the migrations revoke from.
+    await admin.query("do $$ begin if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if; if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if; end $$");
+    for (const name of (await fs.readdir(new URL('../db/migrations/', import.meta.url))).filter(x => x.endsWith('.sql')).sort()) {
+      await admin.query(await fs.readFile(new URL(`../db/migrations/${name}`, import.meta.url), 'utf8'));
+    }
+  }
+  await admin.end();
+  const pool = new pg.Pool({ connectionString: url, max: 3 });
+  t.after(() => pool.end());
+  const brainId = `semantic-${randomUUID().slice(0, 8)}`;
+  await pool.query("insert into brain.brains (id, type, template_used, integration_mode) values ($1, 'personal', 'personal', 'vertical')", [brainId]);
+  const store = new PostgresRevisionStore(pool);
+  const write = (filename, content, baseRevisionId = null) =>
+    store.proposeRevision({ brainId, filename, baseRevisionId, content, origin: 'hosted_mcp' });
+  const work = await write('03_work_style.md', '# Work style\n\nIntro line.\n\n## Frustrations & Pet Peeves\n\n- Slow decisions and vague answers.\n');
+  const personal = await write('08_personal.md', '# Personal\n\n## Food\n\n- Favourites: soup and bread.\n');
+  await write('LOG.md', '# Log\n\nAnnoyances logged here are operational, not knowledge.\n');
+  await write('archive/old.md', '# Old\n\nArchived frustrations.\n');
+  const addSource = async (category, text) => {
+    const source = await pool.query("insert into brain.sources (brain_id, category, label) values ($1, $2, $3) returning id", [brainId, category, `${category}-note`]);
+    const artifact = await pool.query("insert into brain.source_artifacts (source_id, artifact_kind, external_id) values ($1, 'markdown_conversion', $2) returning id", [source.rows[0].id, `${category}/note.md`]);
+    await pool.query("insert into brain.source_artifact_text (artifact_id, text_format, content, content_sha256) values ($1, 'markdown', $2, $3)", [artifact.rows[0].id, text, sha(text)]);
+  };
+  await addSource('research', '# Retrieval notes\n\nEmbedding search finds meaning, not just words.\n');
+  await addSource('personal', '# Private\n\nFluent languages and other private matters.\n');
+
+  const provider = new FakeEmbeddingProvider();
+  const index = new PgSemanticIndex(pool, provider, { ...semanticConfig({}), model: provider.model });
+
+  const first = await index.reconcile(brainId);
+  assert.equal(first.embeddedDocuments, 3, 'two knowledge files and one non-personal source');
+  assert.equal(first.failed, 0);
+  const inputsAfterFirst = provider.inputs;
+  const second = await index.reconcile(brainId);
+  assert.equal(second.embeddedDocuments, 0, 'unchanged documents are not re-embedded');
+  assert.equal(provider.inputs - inputsAfterFirst, 0);
+
+  const [hit] = await index.search(brainId, 'what annoys me at work', { topK: 3, scopes: ['brain'] });
+  assert.equal(hit.filename, '03_work_style.md');
+  assert.equal(hit.heading, 'Work style > Frustrations & Pet Peeves');
+  assert.equal(hit.lineNumber, 5);
+  assert.match(hit.text, /Slow decisions/);
+  const all = await index.search(brainId, 'annoyances', { topK: 10, scopes: ['brain', 'sources'] });
+  assert.ok(!all.some(h => h.filename === 'LOG.md' || h.filename.startsWith('archive/')), 'operational and archive files are not indexed');
+
+  const sources = await index.search(brainId, 'semantic retrieval', { topK: 5, scopes: ['sources'] });
+  assert.equal(sources[0].filename, 'sources/research/note.md');
+  assert.ok(!(await index.search(brainId, 'fluent tongues', { topK: 10, scopes: ['sources'] })).some(h => /private/i.test(h.text)), 'excluded categories are never embedded');
+
+  await write('08_personal.md', '# Personal\n\n## Food\n\n- Favourites: noodles.\n', personal.head.revisionId);
+  assert.ok(!(await index.search(brainId, 'favourite dishes', { topK: 5, scopes: ['brain'] })).some(h => h.filename === '08_personal.md'),
+    'a row whose document changed is dropped until re-embedded');
+  const third = await index.reconcile(brainId);
+  assert.equal(third.embeddedDocuments, 1);
+  const [food] = await index.search(brainId, 'favourite dishes', { topK: 1, scopes: ['brain'] });
+  assert.equal(food.filename, '08_personal.md');
+  assert.match(food.text, /noodles/);
+
+  await store.proposeDeletion({ brainId, filename: '03_work_style.md', baseRevisionId: work.head.revisionId, origin: 'hosted_mcp' });
+  assert.ok(!(await index.search(brainId, 'annoyances', { topK: 5, scopes: ['brain'] })).some(h => h.filename === '03_work_style.md'));
+  const fourth = await index.reconcile(brainId);
+  assert.equal(fourth.removedDocuments, 1);
+  const status = await index.status(brainId);
+  assert.deepEqual([status.documents, status.indexed, status.stale], [2, 2, 0]);
+});

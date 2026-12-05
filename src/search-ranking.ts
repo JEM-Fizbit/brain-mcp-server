@@ -12,7 +12,8 @@ export type SearchMatchMechanism =
   | "compact_phrase"
   | "token_match"
   | "path_match"
-  | "fts";
+  | "fts"
+  | "semantic";
 
 export interface SearchCandidate {
   filename: string;

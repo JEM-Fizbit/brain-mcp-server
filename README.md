@@ -12,8 +12,8 @@ Gives MCP clients persistent, context-aware access to a collection of Markdown f
 |------|-------------|
 | `brain_list_brains` | List the Brains the caller can reach, with metadata |
 | `brain_describe` | Describe a single Brain (id, type, integration mode, role, metadata) |
-| `brain_semantic_index` | Build/refresh the vector index over the sources/ archive |
-| `brain_semantic_search` | Vector search across indexed sources |
+| `brain_semantic_index` | Reconcile the hosted pgvector index (owner; hosted deployments that enable spec 027) |
+| `brain_semantic_search` | Meaning-based search over curated Brain files and sources (hosted, when enabled) |
 | `brain_sync_status` | Hosted sync health — provider, hosted file count, open conflicts, latest cursor |
 | `brain_list_conflicts` | List open sync conflicts |
 | `brain_resolve_conflict` | Resolve a sync conflict |

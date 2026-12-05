@@ -5,6 +5,9 @@
 //   hosted  production PostgresRevisionStore.searchFiles (read-only SELECTs,
 //           credentials from the selected Brain Monitor profile; BRAIN_ID required)
 //   local   the filesystem ranker over a local markdown tree (--brain-dir)
+//   hybrid  hosted keyword search fused with the pgvector index (spec 027), as
+//           brain_search does when semantic retrieval is enabled; needs the
+//           migration applied, the index built and OPENAI_API_KEY in the env
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -27,7 +30,7 @@ function parseArgs(argv) {
   return options;
 }
 
-const usage = `Usage: npm run eval:brain:retrieval -- --cases <file> [--retriever hosted|local] [--brain-dir <dir>] [--query-field query|agent_query] [--json]`;
+const usage = `Usage: npm run eval:brain:retrieval -- --cases <file> [--retriever hosted|hybrid|local] [--brain-dir <dir>] [--query-field query|agent_query] [--json]`;
 
 async function localRetriever(brainDir, maxResults) {
   const [{ readMarkdownTree }, { searchMarkdownFiles }] = await Promise.all([
@@ -59,7 +62,35 @@ async function hostedRetriever(brainId, maxResults) {
     query_timeout: 15_000,
   });
   const store = new PostgresRevisionStore(pool);
-  return { search: (query) => store.searchFiles(brainId, query, { maxResults }), close: () => pool.end() };
+  return { search: (query) => store.searchFiles(brainId, query, { maxResults }), close: () => pool.end(), pool, store };
+}
+
+async function hybridRetriever(brainId, maxResults) {
+  const keyword = await hostedRetriever(brainId, maxResults);
+  if (!process.env.OPENAI_API_KEY) {
+    await keyword.close();
+    throw new Error("The hybrid retriever needs OPENAI_API_KEY in the environment (never pass it as an argument).");
+  }
+  const [{ semanticConfig }, { OpenAIEmbeddingProvider }, { PgSemanticIndex }, { fuseResults }] = await Promise.all([
+    import("../dist/semantic/config.js"),
+    import("../dist/semantic/provider.js"),
+    import("../dist/semantic/store.js"),
+    import("../dist/semantic/hybrid.js"),
+  ]);
+  const config = semanticConfig();
+  const index = new PgSemanticIndex(keyword.pool, new OpenAIEmbeddingProvider(config.model, config.dims, process.env.OPENAI_API_KEY), config);
+  const status = await index.status(brainId);
+  console.log(`Semantic index: ${status.indexed}/${status.documents} documents indexed, ${status.stale} stale, ${status.chunks} chunks.`);
+  // Same candidate budget as brain_search (src/semantic/hybrid.ts).
+  const topK = Math.min(20, Math.max(5, Math.ceil(maxResults / 3)));
+  return {
+    search: async (query) => fuseResults(
+      await keyword.search(query),
+      await index.search(brainId, query, { topK, scopes: ["brain"] }),
+      maxResults,
+    ),
+    close: keyword.close,
+  };
 }
 
 async function main() {
@@ -70,6 +101,8 @@ async function main() {
     ? await localRetriever(options.brainDir ?? path.join(os.homedir(), "Projects", "ai-brain-jem", "brain"), options.maxResults)
     : options.retriever === "hosted"
       ? await hostedRetriever(suite.brain_id, options.maxResults)
+      : options.retriever === "hybrid"
+        ? await hybridRetriever(suite.brain_id, options.maxResults)
       : (() => { throw new Error(`Unknown retriever ${options.retriever}`); })();
 
   const results = [];

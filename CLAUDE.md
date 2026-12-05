@@ -162,10 +162,11 @@ brain-mcp-server/
 │   │   ├── git.ts · log.ts · task-intake.ts          # git ops, change log, TASKS capture/triage
 │   │   ├── lint.ts · lint-fix.ts · lint-apply.ts     # health checks + autofix
 │   │   ├── ingest.ts · inbox.ts · issues.ts          # source ingestion, inbox scan, GH issue checks
-│   │   ├── registry.ts · semantic.ts                 # brain registry + semantic index/search
+│   │   ├── registry.ts                               # brain registry
 │   │   ├── active-artifact-store.ts · auto-sync.ts   # artifact store selection, background sync
 │   │   ├── auth-alert.ts · auth-telemetry.ts · operation-telemetry.ts · tool-telemetry.ts  # alerts + telemetry
 │   │   └── pooler.ts · request-context.ts · runtime-config.ts · date.ts · slack.ts  # infra helpers
+│   ├── semantic/         # Hosted semantic retrieval (spec 027): config, chunker, OpenAI provider, pgvector store, background indexer, hybrid fusion
 │   ├── sources/          # Ingested-source store (index.ts, postgres-source-store.ts, types.ts)
 │   ├── sync/             # Local-first ↔ hosted revision sync
 │   │   ├── local-sync-agent.ts · cli.ts · hash.ts    # sync agent + CLI + content hashing
@@ -198,8 +199,9 @@ Registered in `src/tools/index.ts` across the registry, semantic, sync, context,
 - `brain_describe` — Describe a single Brain (id, type, integration mode, role, metadata)
 
 **Semantic search:**
-- `brain_semantic_index` — Build/refresh the vector index over the source archive
-- `brain_semantic_search` — Vector search across indexed sources
+- `brain_semantic_index` — Owner-only reconcile of the hosted pgvector index (spec 027); the hosted process also reconciles in the background
+- `brain_semantic_search` — Meaning-based search over curated Brain files and sources
+- Both run only on a hosted deployment that sets `BRAIN_SEMANTIC_BACKEND=pgvector` with `OPENAI_API_KEY`; elsewhere they refuse (`semantic_index_not_enabled` / `revision_store_required`). `brain_search` fuses semantic matches in when enabled and falls back to keyword results with a notice.
 
 **Sync / conflicts:**
 - `brain_sync_status` — Hosted sync health: provider, hosted file count, open conflicts, latest cursor
@@ -246,6 +248,8 @@ Registered in `src/tools/index.ts` across the registry, semantic, sync, context,
 | `BRAIN_SOURCES_DIR` | Path to the `sources/` archive (sibling of `brain/`) | `~/Projects/ai-brain-jem/sources` |
 | `BRAIN_SYNC_MAX_DELETES` | Guarded sync (spec 011): max confirmed local deletions auto-applied per cycle; a larger batch is skipped for operator review | `5` |
 | `BRAIN_SYNC_MAX_DELETE_PCT` | Guarded sync (spec 011): max % of tracked files auto-deleted per cycle before the mass-delete guard trips | `10` |
+| `BRAIN_SEMANTIC_BACKEND` | Hosted only: `pgvector` enables spec 027 semantic retrieval for the deployment's own `BRAIN_ID` (needs `OPENAI_API_KEY` as a Fly secret and the `2026-12-05_001_semantic_chunks.sql` migration) | unset (off) |
+| `BRAIN_SEMANTIC_EXCLUDE_SOURCE_CATEGORIES` | Source categories never embedded | `personal` |
 | `BRAIN_MONITOR_CONFIG_FILE` | Owner-only Brain Monitor config that supplies per-Brain credentials to the sync CLI and operator scripts; with several profiles `BRAIN_ID` must be explicit, and a profile never overrides an explicit conflicting shell value | unset |
 
 ---

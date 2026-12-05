@@ -1016,14 +1016,24 @@ test("capability discovery agrees with unsupported semantic and inbox execution"
   const described = await callRawTool(harness, "brain_describe", { brain_id: "ai-brain-jem" });
   const capabilities = described.structuredContent.capabilities;
   assert.equal(capabilities.version, 2);
-  for (const operation of ["brain_scan_inbox", "brain_semantic_search", "brain_semantic_index"]) {
+  assert.equal(capabilities.operations.brain_scan_inbox.supported, false);
+  const inbox = await callRawTool(harness, "brain_scan_inbox", {});
+  assert.equal(inbox.isError, true);
+  assert.match(inbox.content[0].text, /operator_surface_required/);
+  assert.match(inbox.content[0].text, /Call brain_scan_inbox on the operator workspace/);
+  assert.match(inbox.content[0].text, /local stdio connector/);
+  assert.doesNotMatch(inbox.content[0].text, /brain_prepare_ingest/);
+  // Spec 027: semantic tools refuse on a hosted deployment that has not enabled pgvector,
+  // and point at keyword search instead of the operator workspace.
+  for (const operation of ["brain_semantic_search", "brain_semantic_index"]) {
     assert.equal(capabilities.operations[operation].supported, false);
+    assert.equal(capabilities.operations[operation].reason_code, "semantic_index_not_enabled");
     const refused = await callRawTool(harness, operation, operation === "brain_semantic_search" ? { query: "example" } : {});
     assert.equal(refused.isError, true);
-    assert.match(refused.content[0].text, /operator_surface_required/);
-    assert.match(refused.content[0].text, new RegExp(`Call ${operation} on the operator workspace`));
-    assert.match(refused.content[0].text, /local stdio connector/);
-    assert.doesNotMatch(refused.content[0].text, /brain_prepare_ingest/);
+    assert.match(refused.content[0].text, /semantic_index_not_enabled/);
+    assert.match(refused.content[0].text, /use brain_search for keyword search/);
+    assert.match(refused.content[0].text, /No writes occurred/);
+    assert.doesNotMatch(refused.content[0].text, /operator workspace/);
   }
   const context = await callRawTool(harness, "brain_load_context");
   assert.equal(context.structuredContent.observations.inbox.state, "unobserved");

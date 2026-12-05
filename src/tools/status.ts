@@ -1,3 +1,4 @@
+import { withSemanticRecall } from "../semantic/hybrid.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SearchSchema, ListSourcesSchema, ListFilesSchema } from "../schemas/tools.js";
 import {
@@ -59,17 +60,18 @@ export function registerStatusTools(server: McpServer): void {
 
   server.tool(
     "brain_search",
-    'Ranked structured search for a keyword or lookup phrase. Results include deterministic scores and mechanism codes. By default searches knowledge files and excludes LOG.md, JOURNAL.md, archive/**, and working/**; pass include_operational=true only when history/operations are intended. Pass scope="sources" for original ingested documents, or scope="all" for both. Default max_results is 50 (ceiling 500).',
+    'Ranked structured search for a keyword or lookup phrase. Results include deterministic scores and mechanism codes. By default searches knowledge files and excludes LOG.md, JOURNAL.md, archive/**, and working/**; pass include_operational=true only when history/operations are intended. Pass scope="sources" for original ingested documents, or scope="all" for both. Default max_results is 50 (ceiling 500). Where hosted semantic retrieval is enabled, meaning-based matches (mechanism=semantic) are fused in, so natural-language questions find passages that use different words.',
     SearchSchema.shape,
     async ({ brain_id, query, scope, max_results, include_operational }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
-        const results = await activeBrainStore().searchFiles(
+        const keyword = await activeBrainStore().searchFiles(
           ctx.brainId,
           query,
           { scope, maxResults: max_results, includeOperational: include_operational }
         );
-        const result = formatSearchResults(results, query, scope, max_results);
+        const { results, notice } = await withSemanticRecall(ctx.brain, query, keyword, { scope, maxResults: max_results });
+        const result = formatSearchResults(results, query, scope, max_results) + (notice ? `\n\n${notice}` : "");
         return { content: [{ type: "text", text: result }] };
       } catch (error) {
         return {

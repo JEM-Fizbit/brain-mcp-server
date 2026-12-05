@@ -1,6 +1,6 @@
 # 027 — Hosted semantic retrieval (real embeddings)
 
-**Status:** draft
+**Status:** built, awaiting rollout (code merged 5 December 2026; JEM migration, key and deploy pending John's approval)
 **Source:** private backlog line "pgvector Tier-1 semantic backend (real embeddings, hosted)"
 **Roadmap link:** ad-hoc (P3 in the July 2026 platform review)
 **Decisions impact:** locks the embedding provider, vector schema and hybrid ranking for hosted Brains
@@ -29,10 +29,12 @@ real cost is that the fallback fails silently whenever the wording differs.
 
 ## Design
 
-- **Store:** enable `vector` (0.8.2 available, not installed) in each Brain's own
-  Supabase database. Add a `brain.embedding_chunks` table with these columns:
-  `brain_id`, `scope` (brain | sources), `filename`, `chunk_id`, `heading`,
-  `content_hash`, `model`, `dims`, `embedding vector(1536)`, `indexed_at`.
+- **Store:** migration `db/migrations/2026-12-05_001_semantic_chunks.sql`
+  enables `vector` in the `extensions` schema (0.8.2 available on JEM, not yet
+  installed) and adds the private, runtime-only `brain.semantic_chunks` table:
+  `brain_id`, `scope` (brain | sources), `document_key`, `source_artifact_id`,
+  `document_sha256`, `chunk_ordinal`, `heading`, `char_start`, `char_end`,
+  `model`, `embedding vector(1536)`, `indexed_at`.
   - Use an HNSW cosine index.
   - Don't store chunk text: hydrate it from the current revision at query time.
     This keeps one copy of the content and enforces deletion and visibility through
@@ -42,20 +44,28 @@ real cost is that the fallback fails silently whenever the wording differs.
   cost is under $0.10 for the whole JEM corpus (~0.6 MB of text).
 - **Chunking:** reuse the heading-aware Markdown chunker, under 1,800 characters
   per chunk, with the file and heading path prefixed to each chunk.
-- **Indexing:** a successful write marks the file stale. A background job in the
-  hosted process embeds only chunks whose `content_hash` changed, and removes rows
-  for deleted or renamed files.
-  - Writes never wait on it.
-  - A backfill command indexes everything.
-  - The doctor reports stale or unindexed counts.
+- **Indexing:** a background reconcile in the hosted process (at startup, then
+  every `BRAIN_SEMANTIC_RECONCILE_MS`, default 60 s) compares each live
+  document's content hash with the indexed one, re-embeds only changed
+  documents, and removes rows for deleted or renamed files.
+  - Writes never wait on it. Queries drop any row whose document hash no longer
+    matches, so an edited or deleted file never surfaces stale text.
+  - The startup run is the backfill; `brain_semantic_index` is the explicit
+    owner-only reconcile.
+  - The doctor's report-only `semantic_index` check shows stale and unindexed
+    counts.
 - **Query:** `brain_semantic_search` runs on hosted. `brain_search` gains hybrid
   ranking: keyword and vector candidates fused by reciprocal rank. Exact-term
   results must not get worse.
   - If the provider fails or times out, search returns keyword results and says
     semantic results were unavailable.
 - **Scope:** curated Brain files plus the source archive. Exclude operational and
-  archive files (the same rule as search), sync-recovery copies, and any category
-  the Brain marks private (configured through `vector_scope` in the registry).
+  archive files (the same rule as search), sync-recovery copies, and any source
+  category listed in `BRAIN_SEMANTIC_EXCLUDE_SOURCE_CATEGORIES` (default
+  `personal`). The switch is per deployment: `BRAIN_SEMANTIC_BACKEND=pgvector`,
+  the deployment's own `BRAIN_ID`, the Postgres revision store and
+  `OPENAI_API_KEY` must all be present; anything less refuses with
+  `semantic_index_not_enabled`.
 - **Secrets and telemetry:** one key per deployment, held as a Fly secret named
   `OPENAI_API_KEY`. The JEM key comes from John's personal account; ERS will
   get its own. Telemetry records model, chunk count, token count, duration and
@@ -89,5 +99,8 @@ local-filesystem search.
 
 ## Verification
 
-`npm test`, `npm run eval:brain:retrieval -- --cases ~/Projects/ai-brain-jem/evals/retrieval-cases.json`,
-and the hosted doctor.
+`npm test` (unit tests in `test/semantic-unit.test.mjs`; the pgvector lifecycle
+test `test/semantic-postgres.test.mjs` runs when
+`BRAIN_SEMANTIC_TEST_DATABASE_URL` points at a disposable Postgres with
+pgvector), `npm run eval:brain:retrieval -- --cases ~/Projects/ai-brain-jem/evals/retrieval-cases.json --retriever hybrid`
+(needs `OPENAI_API_KEY` in the environment), and the hosted doctor.

@@ -26,6 +26,7 @@ import {
   recordAuthEventBestEffort,
 } from "../services/auth-telemetry.js";
 import { AdminSessionStore } from "../admin/session.js";
+import { activeSemantic } from "../semantic/active.js";
 import { AccessAdministrationService } from "../admin/access-service.js";
 import { handleAdminRequest, type AdminRouteContext } from "../admin/routes.js";
 import { assertSteadyStateOwnerRoster, postgresAccessGrantStore } from "../services/access-grants.js";
@@ -492,5 +493,15 @@ export async function startHttpServer(): Promise<void> {
   cleanupTimer.unref();
   server.once("close", () => clearInterval(cleanupTimer));
   void cleanup();
+  // Spec 027: background semantic reconcile for this deployment's Brain, when enabled.
+  try {
+    const brain = (await loadRegistry()).brains.find((entry) => entry.id === runtimeBrainId());
+    const semantic = brain ? activeSemantic(brain) : null;
+    if (semantic) {
+      semantic.indexer.start();
+      server.once("close", () => semantic.indexer.stop());
+      log("INFO", "semantic index enabled");
+    }
+  } catch { log("ERROR", "semantic index startup failed; keyword search unaffected"); }
   log("INFO", `brain-mcp-server listening on http://${host}:${port}`);
 }
