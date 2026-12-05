@@ -10,7 +10,7 @@ export class EmbeddingProviderError extends Error {
   }
 }
 
-const BATCH_SIZE = 64;
+const BATCH_SIZE = 256;
 const BATCH_CHARS = 200_000;
 
 /** OpenAI embeddings over fetch. The key never leaves the Authorization header. */

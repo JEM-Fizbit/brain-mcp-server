@@ -59,6 +59,20 @@ real cost is that the fallback fails silently whenever the wording differs.
   results must not get worse.
   - If the provider fails or times out, search returns keyword results and says
     semantic results were unavailable.
+- **Excerpts (v1.17.1):** a matched chunk can hold several passages, of which
+  only some answer the question. Each passage (paragraph, top-level bullet with
+  its sub-bullets, or table row) is scored against the query with the same
+  model, in one extra embeddings call per search. Passages within 0.10 of the
+  best one are kept, together with the heading or table header above them, and
+  gaps are marked `…`. Nothing is cut blindly:
+  - chunks under 600 characters or with fewer than three passages are shown
+    whole;
+  - so are chunks where the kept passages already hold 75% of the text;
+  - so is everything if scoring fails;
+  - each trim reports how many passages it left out.
+
+  Chunks holding only headings are skipped. Line numbers point at the first
+  kept passage.
 - **Scope:** curated Brain files plus the source archive. Exclude operational and
   archive files (the same rule as search), sync-recovery copies, and any source
   category listed in `BRAIN_SEMANTIC_EXCLUDE_SOURCE_CATEGORIES` (default

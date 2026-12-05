@@ -6,7 +6,8 @@ import type { SemanticHit } from "./store.js";
 const RRF_K = 60;
 
 export function semanticHitToResult(hit: SemanticHit, score: number): SearchResult {
-  const snippet = hit.text.replace(/\s+/g, " ").trim();
+  const snippet = hit.text.replace(/\s+/g, " ").trim() +
+    (hit.omittedPassages ? ` (+${hit.omittedPassages} less related passage${hit.omittedPassages === 1 ? "" : "s"} omitted)` : "");
   return {
     filename: hit.filename, lineNumber: hit.lineNumber, scope: hit.scope, score, mechanism: "semantic",
     line: hit.heading ? `[${hit.heading}] ${snippet}` : snippet,
@@ -42,10 +43,12 @@ export async function withSemanticRecall(
   const semantic = activeSemantic(brain);
   if (!semantic || !query.trim()) return { results: keyword, notice: null };
   try {
-    const hits = await semantic.index.search(brain.id, query, {
+    const vector = await semantic.index.embedQuery(query);
+    const hits = await semantic.index.excerpt(vector, await semantic.index.search(brain.id, query, {
       topK: Math.min(20, Math.max(5, Math.ceil(options.maxResults / 3))),
       scopes: options.scope === "all" ? ["brain", "sources"] : [options.scope],
-    });
+      vector,
+    }));
     return { results: fuseResults(keyword, hits, options.maxResults), notice: null };
   } catch {
     return { results: keyword, notice: "Semantic results unavailable right now; showing keyword results only." };

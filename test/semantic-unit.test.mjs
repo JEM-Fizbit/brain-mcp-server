@@ -69,15 +69,15 @@ test('provider batches inputs, sends dimensions and reorders by index', async ()
     return response;
   });
   const provider = new OpenAIEmbeddingProvider('text-embedding-3-large', 3, 'test-key', 'https://example.invalid/v1/embeddings', impl);
-  const result = await provider.embed(Array.from({ length: 70 }, (_, i) => `input ${i}`));
+  const result = await provider.embed(Array.from({ length: 300 }, (_, i) => `input ${i}`));
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].body.input.length, 64);
+  assert.equal(calls[0].body.input.length, 256);
   assert.equal(calls[0].body.dimensions, 3);
   assert.equal(calls[0].body.model, 'text-embedding-3-large');
   assert.equal(calls[0].auth, 'Bearer test-key');
-  assert.equal(result.vectors.length, 70);
+  assert.equal(result.vectors.length, 300);
   assert.deepEqual(result.vectors[1], [1, 1, 1]);
-  assert.equal(result.tokens, 70);
+  assert.equal(result.tokens, 300);
 });
 
 test('provider retries a rate limit, then fails without echoing the response body', async () => {
@@ -130,4 +130,61 @@ test('hybrid search degrades to keyword results with a visible notice when the p
   assert.match(outcome.notice, /Semantic results unavailable right now; showing keyword results only/);
   const off = await withSemanticRecall({ ...brain, id: 'ers-brain' }, 'x', keyword, { scope: 'brain', maxResults: 10 });
   assert.equal(off.notice, null);
+});
+
+const { passageUnits, excerptHits, isHeadingOnly } = await import('../dist/semantic/excerpt.js');
+const filler = (words) => Array.from({ length: words }, (_, i) => `detail${i}x`).join(' ');
+const hitFor = (text, lineNumber = 10) => ({ scope: 'brain', filename: 'w.md', chunkOrdinal: 1, heading: 'Work', lineNumber, text, score: 0.5 });
+
+test('passages are paragraphs, top-level items with their sub-items, and table rows', () => {
+  const text = '## Pet peeves\n- First item\n  - sub point\n- Second item\n\nA paragraph\nthat wraps.\n\n| a | b |\n|---|---|\n| 1 | 2 |';
+  const units = passageUnits(text).map(u => [text.slice(u.start, u.end), u.context]);
+  assert.deepEqual(units, [
+    ['## Pet peeves', true], ['- First item\n  - sub point', false], ['- Second item', false],
+    ['A paragraph\nthat wraps.', false], ['| a | b |', true], ['|---|---|', true], ['| 1 | 2 |', false],
+  ]);
+  assert.equal(isHeadingOnly('# Title\n\n## Sub'), true);
+  assert.equal(isHeadingOnly('# Title\nbody'), false);
+});
+
+test('excerpts keep the passages that answer the query, their heading, and say what was left out', async () => {
+  const text = [
+    '# Work style', `Intro paragraph about routines ${filler(20)}.`, '',
+    '## Frustrations', `- Frustrations with slow decisions annoy him ${filler(12)}`,
+    `- Unreliability frustrations annoy him ${filler(12)}`, '',
+    '## Food', `- Favourite meals and cuisine ${filler(25)}`, '',
+    '## Languages', `- Speaks fluent English ${filler(25)}`, `- Other tongues ${filler(25)}`,
+  ].join('\n');
+  assert.ok(text.length > 600);
+  const fake = new FakeEmbeddingProvider();
+  const [query] = (await fake.embed(['what annoys and frustrates him'])).vectors;
+  const [trimmed] = await excerptHits(fake, query, [hitFor(text)]);
+  assert.match(trimmed.text, /^## Frustrations\n- Frustrations with slow decisions/);
+  assert.match(trimmed.text, /Unreliability/);
+  assert.doesNotMatch(trimmed.text, /Favourite meals|fluent English|Intro paragraph/);
+  assert.equal(trimmed.omittedPassages, 4);
+  assert.equal(trimmed.lineNumber, 10 + 3);
+});
+
+test('excerpts never cut short passages, mostly-relevant passages, or anything when scoring fails', async () => {
+  const fake = new FakeEmbeddingProvider();
+  const [query] = (await fake.embed(['what annoys him'])).vectors;
+  const short = hitFor('## Frustrations\n- slow decisions\n- vague answers\n- other');
+  assert.deepEqual(await excerptHits(fake, query, [short]), [short]);
+
+  const allRelevant = hitFor(['## Frustrations', ...Array.from({ length: 6 }, (_, i) => `- annoys frustrates ${i} ${filler(15)}`)].join('\n'));
+  assert.equal((await excerptHits(fake, query, [allRelevant]))[0].omittedPassages, undefined);
+
+  const mixed = hitFor(['## Mixed', `- annoys frustrates ${filler(30)}`, `- food meals ${filler(30)}`, `- languages fluent ${filler(30)}`, `- cuisine dishes ${filler(30)}`].join('\n'));
+  fake.fail = true;
+  assert.deepEqual(await excerptHits(fake, query, [mixed]), [mixed]);
+});
+
+test('a kept table row keeps its table header', async () => {
+  const fake = new FakeEmbeddingProvider();
+  const [query] = (await fake.embed(['what annoys him'])).vectors;
+  const text = ['| Topic | Note |', '|---|---|', `| Peeves | annoys frustrates ${filler(30)} |`, `| Food | meals cuisine ${filler(30)} |`, `| Speech | fluent languages ${filler(30)} |`, `| Eating | dishes food ${filler(30)} |`].join('\n');
+  const [trimmed] = await excerptHits(fake, query, [hitFor(text)]);
+  assert.match(trimmed.text, /^\| Topic \| Note \|\n\|---\|---\|\n\| Peeves/);
+  assert.equal(trimmed.omittedPassages, 3);
 });

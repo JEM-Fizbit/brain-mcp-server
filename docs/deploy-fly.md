@@ -24,8 +24,8 @@ peak needs.
 JEM v1.17.0 deployed through `deploy:guarded` from annotated tag v1.17.0
 (`e58d4a4f3c788b4195056badc82b19a045d0155c`) at 23:00:59 UTC. The guard's tests
 passed. John approved the release, which also carries the undeployed
-refusal-hint and sync-sleep commits. Before deploying, John approved
-`2026-12-05_001_semantic_chunks.sql`, which was applied to JEM only and passed
+refusal-hint and sync-sleep commits. Before deploying, John approved the
+spec 027 semantic-chunks migration, which was applied to JEM only and passed
 the security gate. `OPENAI_API_KEY` (a service-account key in the `JEM Brain`
 project) was staged by pipe, and `fly.toml` sets `BRAIN_SEMANTIC_BACKEND=pgvector`.
 Health passed after start. The index built itself and the doctor reports it

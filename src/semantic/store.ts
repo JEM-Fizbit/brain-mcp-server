@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { excerptHits, isHeadingOnly } from "./excerpt.js";
 import { isDefaultKnowledgeSearchPath } from "../search-ranking.js";
 import { chunkMarkdown, embeddingInput, lineNumberAt, sha256 } from "./chunk.js";
 import type { EmbeddingProvider } from "./provider.js";
@@ -12,6 +13,8 @@ export interface SemanticHit {
   lineNumber: number;
   text: string;
   score: number;
+  /** Set when the passage was trimmed to its query-relevant parts. */
+  omittedPassages?: number;
 }
 
 export interface ReconcileResult {
@@ -175,9 +178,9 @@ export class PgSemanticIndex {
   /** Nearest chunks, hydrated from current content; stale rows are dropped, never shown. */
   async search(
     brainId: string, query: string,
-    options: { topK: number; scopes: Array<"brain" | "sources">; visibleFiles?: ReadonlySet<string> },
+    options: { topK: number; scopes: Array<"brain" | "sources">; visibleFiles?: ReadonlySet<string>; vector?: number[] },
   ): Promise<SemanticHit[]> {
-    const { vectors } = await this.provider.embed([query], { timeoutMs: this.config.queryTimeoutMs });
+    const vectors = [options.vector ?? await this.embedQuery(query)];
     const rows = await this.pool.query<{
       scope: "brain" | "sources"; document_key: string; source_artifact_id: string | null; document_sha256: string;
       chunk_ordinal: number; heading: string | null; char_start: number; char_end: number; distance: number;
@@ -203,15 +206,29 @@ export class PgSemanticIndex {
       }
       const content = contents.get(cacheKey);
       if (content == null || row.char_end > content.length) continue;
+      const raw = content.slice(row.char_start, row.char_end);
+      const text = raw.trim();
+      // A chunk holding only headings answers nothing; skip it rather than spend a result slot.
+      if (!text || isHeadingOnly(text)) continue;
       hits.push({
         scope: row.scope, filename, chunkOrdinal: row.chunk_ordinal, heading: row.heading,
-        lineNumber: lineNumberAt(content, row.char_start),
-        text: content.slice(row.char_start, row.char_end).trim(),
+        lineNumber: lineNumberAt(content, row.char_start + raw.length - raw.trimStart().length),
+        text,
         score: 1 - Number(row.distance),
       });
       if (hits.length >= options.topK) break;
     }
     return hits;
+  }
+
+  async embedQuery(query: string): Promise<number[]> {
+    const { vectors } = await this.provider.embed([query], { timeoutMs: this.config.queryTimeoutMs });
+    return vectors[0];
+  }
+
+  /** Trim each hit to its query-relevant passages (see excerpt.ts); never throws. */
+  excerpt(queryVector: number[], hits: SemanticHit[]): Promise<SemanticHit[]> {
+    return excerptHits(this.provider, queryVector, hits, { timeoutMs: this.config.queryTimeoutMs });
   }
 
   async status(brainId: string): Promise<SemanticStatus> {
