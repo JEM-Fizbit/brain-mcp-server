@@ -1,6 +1,6 @@
 # 027 — Hosted semantic retrieval (real embeddings)
 
-**Status:** built, awaiting rollout (code merged 5 December 2026; JEM migration, key and deploy pending John's approval)
+**Status:** live on JEM since v1.17.0 (5 December 2026); ERS off pending its AI-tool inventory entry
 **Source:** private backlog line "pgvector Tier-1 semantic backend (real embeddings, hosted)"
 **Roadmap link:** ad-hoc (P3 in the July 2026 platform review)
 **Decisions impact:** locks the embedding provider, vector schema and hybrid ranking for hosted Brains
@@ -83,6 +83,27 @@ real cost is that the fallback fails silently whenever the wording differs.
   and flags the degradation.
 - No chunk text, query text or key appears in telemetry, logs or the cases repo.
 - The ERS deployment stays off until its AI-tool inventory entry exists.
+
+## Results on JEM, 5 December 2026
+
+v1.17.0 deployed through the guarded release. The startup reconcile and the next
+background run indexed all 115 live documents (1,300 chunks) within about a
+minute, and the doctor reports `semantic_index` current. The Node process peaked
+at 109 MB, leaving 340 MB free on the 512 MB VM. No reconcile failures were
+logged.
+
+| Retriever, query form | Paraphrase hit@5 (30) | Exact-term hit@5 (6) | MRR (all 36) |
+|---|---|---|---|
+| Hosted keyword only, natural question (before) | 0% | 100% | — |
+| Hybrid, natural question | 100% | 100% | 0.94 |
+| Hybrid, agent keyword query | 100% | 100% | 0.90 |
+
+The acceptance bar was paraphrase hit@5 ≥70% with exact-term hits unchanged;
+both are met. The natural-question run started while the backfill was still
+finishing (94 of 115 documents indexed). A live `brain_search` through the
+personal connector returned the matching work-style section first for a
+question that shares no wording with it. The key is a service-account key
+scoped to the `JEM Brain` OpenAI project, held only in the Fly secret.
 
 ## Rollout
 
