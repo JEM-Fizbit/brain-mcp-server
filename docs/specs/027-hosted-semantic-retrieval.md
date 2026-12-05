@@ -1,0 +1,93 @@
+# 027 — Hosted semantic retrieval (real embeddings)
+
+**Status:** draft
+**Source:** private backlog line "pgvector Tier-1 semantic backend (real embeddings, hosted)"
+**Roadmap link:** ad-hoc (P3 in the July 2026 platform review)
+**Decisions impact:** locks the embedding provider, vector schema and hybrid ranking for hosted Brains
+**Owner decisions:** John, 2–5 December 2026: use the production-grade provider (OpenAI); JEM first, ERS after its AI-tool inventory entry. Defaults taken where he did not choose: `text-embedding-3-large`, curated files plus sources.
+
+## Problem
+
+`brain_semantic_*` is not semantic. Its local index counts words into 128
+hashed buckets (`src/services/semantic.ts`). It covers only `sources/`, needs
+the operator Mac, and refuses on hosted. Hosted `brain_search` is Postgres
+`simple` full-text search, which requires every query word to appear and has no
+stemming or synonyms.
+
+Retrieval eval, 5 December 2026: 36 private JEM cases, `npm run eval:brain:retrieval`.
+
+| Retriever, query form | Paraphrase hit@5 (30) | Exact-term hit@5 (6) | Paraphrases with no results |
+|---|---|---|---|
+| Hosted, natural question | 0% | 100% | 29 of 30 |
+| Hosted, agent keyword query | 7% | 100% | 26 of 30 |
+| Local ranker, agent keyword query | 7% | 100% | 26 of 30 |
+
+The backlog's trigger was "evals show keyword search failing on paraphrase or
+recall". It has now fired. Caveat: agents normally reach a file through the
+loader's routing first (the routing eval passes), so search is the fallback. The
+real cost is that the fallback fails silently whenever the wording differs.
+
+## Design
+
+- **Store:** enable `vector` (0.8.2 available, not installed) in each Brain's own
+  Supabase database. Add a `brain.embedding_chunks` table with these columns:
+  `brain_id`, `scope` (brain | sources), `filename`, `chunk_id`, `heading`,
+  `content_hash`, `model`, `dims`, `embedding vector(1536)`, `indexed_at`.
+  - Use an HNSW cosine index.
+  - Don't store chunk text: hydrate it from the current revision at query time.
+    This keeps one copy of the content and enforces deletion and visibility through
+    the existing rows.
+- **Model:** OpenAI `text-embedding-3-large` with `dimensions: 1536`, which fits
+  the standard pgvector HNSW limit. Re-check the price at build; the expected
+  cost is under $0.10 for the whole JEM corpus (~0.6 MB of text).
+- **Chunking:** reuse the heading-aware Markdown chunker, under 1,800 characters
+  per chunk, with the file and heading path prefixed to each chunk.
+- **Indexing:** a successful write marks the file stale. A background job in the
+  hosted process embeds only chunks whose `content_hash` changed, and removes rows
+  for deleted or renamed files.
+  - Writes never wait on it.
+  - A backfill command indexes everything.
+  - The doctor reports stale or unindexed counts.
+- **Query:** `brain_semantic_search` runs on hosted. `brain_search` gains hybrid
+  ranking: keyword and vector candidates fused by reciprocal rank. Exact-term
+  results must not get worse.
+  - If the provider fails or times out, search returns keyword results and says
+    semantic results were unavailable.
+- **Scope:** curated Brain files plus the source archive. Exclude operational and
+  archive files (the same rule as search), sync-recovery copies, and any category
+  the Brain marks private (configured through `vector_scope` in the registry).
+- **Secrets and telemetry:** one key per deployment, held as a Fly secret named
+  `OPENAI_API_KEY`. The JEM key comes from John's personal account; ERS will
+  get its own. Telemetry records model, chunk count, token count, duration and
+  status only, never text or queries.
+- **Local path:** delete the hashed-token index. `brain-local` reports semantic
+  search as hosted-only, using the existing capability refusal.
+
+## Acceptance criteria
+
+- On JEM, paraphrase hit@5 is at least 70% and exact-term hit@5 stays 100% on the
+  private case set. Report MRR alongside.
+- A write is searchable semantically within 2 minutes. A deleted file never
+  appears in results.
+- With the provider forced to fail, `brain_search` still returns keyword results
+  and flags the degradation.
+- No chunk text, query text or key appears in telemetry, logs or the cases repo.
+- The ERS deployment stays off until its AI-tool inventory entry exists.
+
+## Rollout
+
+1. Merge the code. The production migration (`create extension vector`, the new
+   table and index) is flagged before it runs on JEM.
+2. Set the JEM key, deploy through the guarded release, backfill, then run the
+   eval against hosted.
+3. ERS follows the same steps after the policy step.
+
+## Out of scope
+
+Re-ranking models, answer generation, cross-Brain search, and moving the
+local-filesystem search.
+
+## Verification
+
+`npm test`, `npm run eval:brain:retrieval -- --cases ~/Projects/ai-brain-jem/evals/retrieval-cases.json`,
+and the hosted doctor.
