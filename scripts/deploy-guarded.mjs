@@ -95,7 +95,7 @@ const initial = releaseState();
 await verifyMonitorReleaseAssets(repoRoot,monitorDeployEnv(fs.readFileSync(path.join(repoRoot,'fly.toml'),'utf8'),process.env));
 const tag = assertReleaseState({ ...initial, packageVersion: packageJson.version });
 const sha = run("git", ["rev-parse", "HEAD"], { capture: true });
-const flyDeployArgs = buildFlyDeployArgs({ app: flyApp, sha, version: packageJson.version });
+const flyDeployArgs = buildFlyDeployArgs({ app: flyApp, sha, version: packageJson.version, builder: process.env.BRAIN_FLY_BUILDER });
 
 const releaseDescription = initial.overlay
   ? `${tag} (${initial.overlay.upstreamSha}) + overlay ${sha}`
@@ -107,7 +107,14 @@ assertReleaseState({ ...releaseState(), packageVersion: packageJson.version });
 await verifyMonitorReleaseAssets(repoRoot,monitorDeployEnv(fs.readFileSync(path.join(repoRoot,'fly.toml'),'utf8'),process.env));
 // Read the app-bound secret only after tests and the final release guard.
 const deployEnv = await managedFlyEnv({app: flyApp, brainId: process.env.BRAIN_ID});
-run(flyBin, flyDeployArgs, {env: deployEnv});
+try {
+  run(flyBin, flyDeployArgs, {env: deployEnv});
+} catch (error) {
+  if (!flyDeployArgs.includes("--depot=false")) {
+    console.error("[deploy-guarded] Deploy failed. If it failed while building the image, Fly's Depot builder may be down: rerun with BRAIN_FLY_BUILDER=fly.");
+  }
+  throw error;
+}
 
 const record = buildProvenanceRecord({
   app: flyApp,

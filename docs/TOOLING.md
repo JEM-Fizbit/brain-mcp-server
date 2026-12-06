@@ -68,6 +68,7 @@ This file records the local, hosted, and system-tool assumptions for `brain-mcp-
 - `fly:credentials:install` installs the native Keychain helper. `fly:credentials -- provision` creates app-scoped credentials and switches verified Keychain references; `retire-previous` revokes only the prior managed token after replacement deployment proof. These are expressly authorized credential operations, never routine verification. `status` is metadata-only and `verify` uses non-mutating Fly app reads. See [managed credentials](deploy-fly.md#managed-fly-credentials).
 
 - `fly deploy --app jem-brain-mcp`, `fly secrets set ...`, and `fly apps create ...` affect hosted infrastructure.
+- Release through `BRAIN_ID=<brain> BRAIN_FLY_APP=<app> npm run deploy:guarded`. If Fly's default (Depot) builder fails while building the image, rerun with `BRAIN_FLY_BUILDER=fly`, which passes `--depot=false` to use Fly's own builder.
 - Applying `db/migrations/*.sql` or `db/seeds/*.sql` changes Supabase state. Rerun `docs/security/hosted-brain-supabase-security-gate.md` after migrations touching schemas, RLS, functions, Storage, or user data.
 - Backup/restore/export rehearsals can affect Supabase projects, Storage, Docker state, or external CLI state. Use `docs/hosted-brain-recovery-and-git-export.md` as the runbook.
 

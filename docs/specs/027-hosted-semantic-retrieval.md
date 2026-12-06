@@ -146,8 +146,12 @@ proximity rule. Measured on the live machine (8 questions, median / max):
 | Agent keyword query | 100% | 100% | 0.86 (was 0.90) |
 
 Every expected file is still in the top five. Keyword-style queries rank the
-expected file slightly lower on average; watch this, but no fix is warranted
-on six-case evidence.
+expected file slightly lower on average: the 0.04 MRR gap is about three of 36
+cases moving from first to second place. One explanation was tested and
+rejected: making fusion treat a keyword line inside a semantic passage as the
+same result lowered MRR further (0.86 to 0.81 agent query, 0.94 to 0.91
+natural question), so fusion stays line-exact. No change is warranted on this
+evidence; re-check it when the eval set grows.
 
 ## Rollout
 

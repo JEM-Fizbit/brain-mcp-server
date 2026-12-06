@@ -182,6 +182,13 @@ test("guarded deploy passes release identity as OCI build arguments", () => {
   ]);
 });
 
+test("guarded deploy can fall back to Fly's own builder and rejects unknown builders", () => {
+  const base = { app: "example-brain-mcp", sha: "abc123", version: "1.2.0" };
+  assert.equal(buildFlyDeployArgs({ ...base, builder: "fly" }).at(-1), "--depot=false");
+  assert.ok(!buildFlyDeployArgs({ ...base, builder: "depot" }).includes("--depot=false"));
+  assert.throws(() => buildFlyDeployArgs({ ...base, builder: "local" }), /BRAIN_FLY_BUILDER/);
+});
+
 test("guarded deploy isolates tests from local hosted-runtime configuration", () => {
   assert.deepEqual(
     buildReleaseTestEnv({

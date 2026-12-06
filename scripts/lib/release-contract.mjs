@@ -84,8 +84,16 @@ export function assertReleaseState({
   return exactTag;
 }
 
-export function buildFlyDeployArgs({ app, sha, version }) {
+/**
+ * builder: unset or "depot" uses Fly's default (Depot) remote builder; "fly"
+ * uses Fly's own builder, the fallback when Depot is failing.
+ */
+export function buildFlyDeployArgs({ app, sha, version, builder }) {
   if (!app?.trim()) throw new Error("BRAIN_FLY_APP is required for guarded deploy.");
+  const choice = builder?.trim() || "depot";
+  if (!["depot", "fly"].includes(choice)) {
+    throw new Error(`BRAIN_FLY_BUILDER must be "depot" or "fly", not "${choice}".`);
+  }
   return [
     "deploy",
     "--app",
@@ -94,6 +102,7 @@ export function buildFlyDeployArgs({ app, sha, version }) {
     `GIT_SHA=${sha}`,
     "--build-arg",
     `APP_VERSION=${version}`,
+    ...(choice === "fly" ? ["--depot=false"] : []),
   ];
 }
 
