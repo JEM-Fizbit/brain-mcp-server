@@ -37,8 +37,8 @@ The `scope` parameter on `brain_read_file` and `brain_search` separates the Brai
 
 ## Requirements
 
-- Node.js 22.x
-- npm 10.9.8, pinned in `package.json` via `packageManager`
+- Node.js 26.x (LTS)
+- npm 11.21.3, pinned in `package.json` via `packageManager`
 - A directory of Markdown files (your "Brain") with at least `00_loader.md` and `NOW.md`
 - Git initialised in the Brain directory (for commit/push features)
 

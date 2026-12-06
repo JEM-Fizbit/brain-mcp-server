@@ -1,7 +1,7 @@
 # Tooling And Script Safety
 
 **Status:** active operational reference
-**Last updated:** 2026-06-27
+**Last updated:** 2026-12-06
 
 This file records the local, hosted, and system-tool assumptions for `brain-mcp-server`. The package graph is small; the operational surface is not. Treat Fly, Supabase, local sync state, LaunchAgents, Playwright browsers, and hosted Brain writes as separate risk classes from ordinary TypeScript checks.
 
@@ -9,15 +9,16 @@ This file records the local, hosted, and system-tool assumptions for `brain-mcp-
 
 | Tool | Supported baseline | Where declared |
 |---|---|---|
-| Node.js | `22.x` | `package.json` `engines.node`, `Dockerfile` `node:22-slim`, Fly runtime image |
-| npm | `10.9.8` | `package.json` `packageManager` |
+| Node.js | `26.x` (LTS, end-of-life 30 April 2029) | `package.json` `engines.node`, `Dockerfile` `node:26-slim`, Fly runtime image, bundled Monitor runtime |
+| npm | `11.21.3` | `package.json` `packageManager` |
 | TypeScript | repo dependency | `package-lock.json` |
 
-- Use Node 22 for local development, CI-style checks, Docker builds, Fly deploy parity, and generated LaunchAgent/menu-bar paths.
+- Use Node 26 for local development, CI-style checks, Docker builds, Fly deploy parity, and generated LaunchAgent/menu-bar paths. `npm run deploy:guarded` refuses to run its release test gate on any other major.
+- To move to a new major, change `engines.node`, both `Dockerfile` stages, `@types/node`, `packageManager` and `MONITOR_NODE_MAJOR` in `scripts/lib/monitor-package.mjs` together; `test/release-contract.test.mjs` fails if they disagree. Then reinstall the developer Monitor runtime with `BRAIN_MENUBAR_NODE`.
 - The Mac's default shell may have a newer Node/npm. Do not treat that as the supported Brain MCP baseline unless the Docker/Fly path is deliberately revalidated.
 - This is an npm project. `package-lock.json` is the lockfile; do not introduce pnpm, yarn, Bun, or a monorepo runner as tooling cleanup.
 - Use `npm ci` for a clean reproducible install. Use `npm install` only when intentionally changing dependencies or regenerating `package-lock.json`.
-- The developer Brain Monitor bundles a self-contained Node 22 runtime and rejects Homebrew/external dylib dependencies. `BRAIN_MENUBAR_NODE` selects the source distribution for installation/update; reinstalls otherwise reuse the isolated copy. See [runtime isolation and installation](hosted-cockpit.md#local-runtime-isolation--6-november-2026). Legacy standalone helper/LaunchAgent generators still capture an external Node path and need regeneration when that installation changes.
+- The developer Brain Monitor bundles a self-contained Node 26 runtime and rejects Homebrew/external dylib dependencies. `BRAIN_MENUBAR_NODE` selects the source distribution for installation/update; reinstalls otherwise reuse the isolated copy. See [runtime isolation and installation](hosted-cockpit.md#local-runtime-isolation--6-november-2026). Legacy standalone helper/LaunchAgent generators still capture an external Node path and need regeneration when that installation changes.
 
 ## System And Hosted Dependencies
 
@@ -99,7 +100,7 @@ Use `brain_describe` for endpoint support before selecting an operation or reque
 
 ## Isolated recovery and capacity fixture
 
-`scripts/verify-isolated-resilience.mjs` is **local-state mutating** and opt-in; it is not a routine docs check and is not included in `npm test`. Build first under Node 22. Set `BRAIN_ISOLATED_ADMIN_URL` to a disposable local PostgreSQL cluster with the fixture administrator `brain_acceptance`, literal host `127.0.0.1`, and the cluster's selected port. It must have the `anon` and `authenticated` fixture roles used by the migrations. `BRAIN_ISOLATED_PG_BIN` optionally selects the directory containing matching `pg_dump` and `pg_restore` binaries; the default is Homebrew PostgreSQL 17.
+`scripts/verify-isolated-resilience.mjs` is **local-state mutating** and opt-in; it is not a routine docs check and is not included in `npm test`. Build first under Node 26. Set `BRAIN_ISOLATED_ADMIN_URL` to a disposable local PostgreSQL cluster with the fixture administrator `brain_acceptance`, literal host `127.0.0.1`, and the cluster's selected port. It must have the `anon` and `authenticated` fixture roles used by the migrations. `BRAIN_ISOLATED_PG_BIN` optionally selects the directory containing matching `pg_dump` and `pg_restore` binaries; the default is Homebrew PostgreSQL 17.
 
 Run `BRAIN_LOAD_LOCAL_ENV=0 node scripts/verify-isolated-resilience.mjs` with that explicit fixture URL. Do not use a production profile or forward a hosted database to the loopback port. The script creates uniquely named disposable databases, applies migrations, performs synthetic authenticated HTTP writes and local sync, dumps/restores synthetic data, and drops only its generated databases in `finally`. It removes its own synthetic files and emits a JSON evidence summary. The caller owns starting/stopping the fixture cluster. Provider backups, Storage permissions, native app installation and production writes are outside this check. See [evidence and limits](production-engineering-followthrough.md#resilience-and-workload-verification).
 

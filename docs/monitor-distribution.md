@@ -42,7 +42,7 @@ Do not copy that app/configuration to colleagues, or replace its configured
 checkout, Node, login item, Keychain, Full Disk Access or recovery state via a fleet
 deployment.
 
-The portable Monitor built by `npm run monitor:package` carries Node 22 and a small
+The portable Monitor built by `npm run monitor:package` carries Node 26 and a small
 signed native host. It opens the existing authenticated hosted Cockpit/status,
 operational diagnostics and change log. It has no local sync or SQL credentials.
 The approved human Curators can view bounded hosted operational metrics without
@@ -111,7 +111,7 @@ signed app and cannot be swapped by a downloaded profile.
 Pin Sparkle **2.10.0**, official archive SHA-256
 `c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c`.
 Obtain it from the [official release](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0).
-Use the official self-contained Node 22 macOS binary for the target architecture;
+Use the official self-contained Node 26 macOS binary for the target architecture;
 the production builder rejects Homebrew/external-library dependencies.
 
 Set explicit `BRAIN_MONITOR_ORIGIN`, `BRAIN_MONITOR_BRAIN_ID`,
@@ -176,7 +176,7 @@ bounded retry; profiles, grants and privacy permissions were not changed.
 
 The following remains the checklist for each future release and fleet receipt.
 
-Before activation: pass the full Node 22 suite, isolated PostgreSQL RLS/privilege
+Before activation: pass the full Node 26 suite, isolated PostgreSQL RLS/privilege
 checks, desktop/narrow inventory checks and native compilation. Then verify an
 actual signed/notarised bootstrap and upgrade on a canary: signature/feed refusal,
 Keychain retention, build report, safe quit/relaunch and hosted diagnostic access.

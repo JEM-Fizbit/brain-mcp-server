@@ -5,12 +5,14 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  assertReleaseRuntime,
   assertReleaseState,
   assertFlyAppBinding,
   buildFlyDeployArgs,
   buildProvenanceRecord,
   buildReleaseTestEnv,
 } from "../scripts/lib/release-contract.mjs";
+import { MONITOR_NODE_MAJOR } from "../scripts/lib/monitor-package.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -268,4 +270,17 @@ test("guarded deploy refuses a credential target from a different checkout",()=>
  assert.doesNotThrow(()=>assertFlyAppBinding('app = "one-brain"\n','one-brain'));
  assert.throws(()=>assertFlyAppBinding('app = "one-brain"\n','other-brain'),/target app/);
  assert.throws(()=>assertFlyAppBinding('app = "one-brain"\napp = "other-brain"','one-brain'),/target app/);
+});
+
+test("release gate runs only on the declared Node major", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  const major = Number(/^>=(\d+) </.exec(pkg.engines.node)[1]);
+  assert.equal(assertReleaseRuntime({ engines: pkg.engines, nodeVersion: `${major}.1.0` }), major);
+  assert.throws(() => assertReleaseRuntime({ engines: pkg.engines, nodeVersion: `${major - 4}.23.4` }), /supported baseline is Node/);
+  assert.throws(() => assertReleaseRuntime({ engines: { node: ">=22" }, nodeVersion: "22.0.0" }), /must name one major/);
+  const dockerfile = fs.readFileSync(path.join(repoRoot, "Dockerfile"), "utf8");
+  const images = [...dockerfile.matchAll(/^FROM node:(\d+)-slim/gm)].map((m) => Number(m[1]));
+  assert.ok(images.length >= 2);
+  assert.ok(images.every((image) => image === major), "Dockerfile node images must match engines.node");
+  assert.equal(MONITOR_NODE_MAJOR, major, "the bundled Monitor runtime must match engines.node");
 });

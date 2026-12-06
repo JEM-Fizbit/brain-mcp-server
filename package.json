@@ -1,15 +1,15 @@
 {
   "name": "brain-mcp-server",
-  "version": "1.18.1",
+  "version": "1.19.0",
   "description": "Generic MCP server for Markdown-based AI Brain context systems",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/JEM-Fizbit/brain-mcp-server.git"
   },
   "type": "module",
-  "packageManager": "npm@10.9.8",
+  "packageManager": "npm@11.21.3",
   "engines": {
-    "node": ">=22 <23"
+    "node": ">=26 <27"
   },
   "main": "dist/index.js",
   "scripts": {
@@ -92,7 +92,7 @@
   "devDependencies": {
     "@playwright/test": "^1.61.1",
     "@types/markdown-it": "^14.2.0",
-    "@types/node": "^22.15.3",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.20.0",
     "typescript": "^5.8.3"
   }

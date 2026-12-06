@@ -51,7 +51,7 @@ const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "brain-launchd-test-"));
 
 // Native fixture with only system-library dependencies; never download a runtime
 // or depend on the developer's Homebrew installation in installer tests.
-async function portableNodeFixture(root, version = "v22.23.4") {
+async function portableNodeFixture(root, version = "v26.14.0") {
   const node = path.join(root, "bin", "node");
   await fs.mkdir(path.dirname(node), { recursive: true });
   const source = path.join(root, "node.c");
@@ -597,11 +597,11 @@ test("menu-bar runtime survives removal of its source and can reinstall without 
   assert.equal(config.syncProcess.launchPath, nodePath);
   assert.equal(config.cockpitProcess.launchPath, nodePath);
   assert.equal(config.nodeRuntime.dependencies, "system_only");
-  assert.equal(config.nodeRuntime.version, "v22.23.4");
+  assert.equal(config.nodeRuntime.version, "v26.14.0");
   assert.match(config.nodeRuntime.sha256, /^[a-f0-9]{64}$/);
   assert.equal((await fs.lstat(nodePath)).isSymbolicLink(), false);
   await fs.rm(sourceRoot, {recursive: true});
-  assert.equal((await exec(nodePath, ["--version"], {env: {PATH: "/usr/bin:/bin"}})).stdout.trim(), "v22.23.4");
+  assert.equal((await exec(nodePath, ["--version"], {env: {PATH: "/usr/bin:/bin"}})).stdout.trim(), "v26.14.0");
   // A later reinstall reuses the owned copy and retained licence by default.
   await exec(process.execPath, [menuBarScriptPath], {env: {...env, BRAIN_MENUBAR_NODE: ""}});
   assert.equal(JSON.parse(await fs.readFile(configPath, "utf8")).nodeRuntime.sha256, config.nodeRuntime.sha256);
@@ -613,7 +613,7 @@ test("invalid runtime upgrades preserve the existing installed binary", async ()
   await installPortableNodeRuntime({nodePath, sourcePath: portableNodeSource});
   const original = await fs.readFile(nodePath);
   const wrongMajor = await portableNodeFixture(path.join(tmpRoot, "wrong-node-major"), "v24.0.0");
-  await assert.rejects(installPortableNodeRuntime({nodePath, sourcePath: wrongMajor}), /Node 22/);
+  await assert.rejects(installPortableNodeRuntime({nodePath, sourcePath: wrongMajor}), /Node 26/);
   assert.deepEqual(await fs.readFile(nodePath), original);
   // A non-portable dylib is refused before execution, even if still present.
   const linkedRoot = path.join(tmpRoot, "linked-node");

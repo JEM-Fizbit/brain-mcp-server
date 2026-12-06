@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { loadLocalEnv } from "./lib/load-local-env.mjs";
 import { verifyMonitorReleaseAssets, monitorDeployEnv } from './lib/monitor-release-assets.mjs';
 import {
+  assertReleaseRuntime,
   assertReleaseState,
   assertFlyAppBinding,
   buildFlyDeployArgs,
@@ -91,6 +92,7 @@ function releaseState() {
 }
 
 assertFlyAppBinding(fs.readFileSync(path.join(repoRoot, "fly.toml"), "utf8"), flyApp);
+assertReleaseRuntime({ engines: packageJson.engines });
 const initial = releaseState();
 await verifyMonitorReleaseAssets(repoRoot,monitorDeployEnv(fs.readFileSync(path.join(repoRoot,'fly.toml'),'utf8'),process.env));
 const tag = assertReleaseState({ ...initial, packageVersion: packageJson.version });

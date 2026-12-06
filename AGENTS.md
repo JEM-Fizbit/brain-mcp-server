@@ -19,8 +19,8 @@ The personal hosted Brain is the normal remote path for `ai-brain-jem`; the dedi
 
 ## Runtime And Tooling
 
-- Node 22.x is the supported local, Docker, and Fly runtime. `Dockerfile` uses `node:22-slim`, `package.json` declares `engines.node`, and TypeScript types are aligned to Node 22. Do not treat a newer host default Node as the supported baseline without revalidating the hosted runtime path.
-- npm is the package manager. `package-lock.json` is the lockfile and `package.json` pins `packageManager` to npm 10.9.8. Use `npm ci` for reproducible installs; use `npm install` only when intentionally changing dependencies or the lockfile.
+- Node 26.x (LTS "Lithium", end-of-life 30 April 2029) is the supported local, Docker, Fly and bundled-Monitor runtime. `Dockerfile` uses `node:26-slim`, `package.json` declares `engines.node`, TypeScript types are aligned to Node 26, and the guarded deploy refuses to run its test gate on any other major. Do not treat a different host default Node as the supported baseline without revalidating the hosted runtime path.
+- npm is the package manager. `package-lock.json` is the lockfile and `package.json` pins `packageManager` to npm 11.21.3, the npm bundled with Node 26.14.0. Use `npm ci` for reproducible installs; use `npm install` only when intentionally changing dependencies or the lockfile.
 - The operational system dependencies are larger than the npm graph: Docker, Fly CLI, Supabase Postgres/Storage access, Playwright chromium, macOS `launchctl`/LaunchServices/Full Disk Access for local operator apps, and Git as fallback/export history.
 - Before running a command, classify it with [`docs/TOOLING.md`](docs/TOOLING.md): safe local check, local-state mutating, hosted/Postgres mutating, or deploy/secret-affecting.
 - Do not run installs, hosted writes, source uploads, Fly deploys, migrations, seed scripts, or LaunchAgent/app installers as routine verification for docs/metadata-only work.

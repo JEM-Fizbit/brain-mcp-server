@@ -115,6 +115,20 @@ const TEST_ENV_PREFIXES = [
   "FLY_",
 ];
 
+// The release gate must run on the Node major the image ships, or a passing
+// suite proves nothing about the deployed runtime.
+export function assertReleaseRuntime({ engines, nodeVersion = process.versions.node }) {
+  const match = /^>=(\d+) <(\d+)$/.exec(engines?.node ?? "");
+  if (!match || Number(match[2]) !== Number(match[1]) + 1) {
+    throw new Error(`Guarded deploy refused: package.json engines.node must name one major (">=N <N+1"), got ${JSON.stringify(engines?.node)}.`);
+  }
+  const major = Number(String(nodeVersion).split(".")[0]);
+  if (major !== Number(match[1])) {
+    throw new Error(`Guarded deploy refused: the release gate is running on Node ${nodeVersion}, but the supported baseline is Node ${match[1]}. Put the Node ${match[1]} distribution first on PATH.`);
+  }
+  return major;
+}
+
 export function buildReleaseTestEnv(env = process.env) {
   return Object.fromEntries(
     Object.entries(env).filter(

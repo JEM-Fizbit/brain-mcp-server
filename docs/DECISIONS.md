@@ -1,5 +1,21 @@
 # Working Decisions Log
 
+## 2026-12-06 — Move the supported runtime to Node 26 LTS
+
+Node 22 reaches end-of-life on 30 April 2027. The supported baseline moves to
+Node 26 ("Lithium", LTS since 28 October 2026, end-of-life 30 April 2029) for
+local work, the Fly image of both deployments and the bundled Monitor runtime.
+Node 24 was rejected: it is already maintenance-only and ends a year earlier
+(30 April 2028), so it would force another migration in 2027. Dates are from
+the official [Node.js release schedule](https://github.com/nodejs/Release/blob/main/schedule.json).
+
+The Node 23–26 semver-major changes were checked against the code: it uses
+none of the removed or newly deprecated APIs, and the full suite runs on Node 26
+without deprecation warnings. The guarded deploy now refuses to run its release
+gate on a Node major other than `engines.node`, and a test fails if the
+Dockerfile images, `engines.node` and the bundled Monitor major disagree. The
+2026-11-06 runtime-isolation decision below still applies; only the major moved.
+
 ## 2026-11-10 — Brain sync needs quasi real-time freshness
 
 Roughly 30 seconds of sync lag is acceptable at the current pilot volume. This

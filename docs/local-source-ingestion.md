@@ -21,7 +21,7 @@ This operator command ingests one explicitly selected local original. It never s
 
 ## Commands
 
-Build under Node 22 first. These examples use placeholders; select a real source and profile explicitly. The command never loads the repository's ambient `.env.local`.
+Build under Node 26 first. These examples use placeholders; select a real source and profile explicitly. The command never loads the repository's ambient `.env.local`.
 
 ```bash
 node scripts/ingest-local-source.mjs dry-run --brain BRAIN_ID --manifest /absolute/manifest.json --root /absolute/source-root

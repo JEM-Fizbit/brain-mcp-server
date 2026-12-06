@@ -115,11 +115,11 @@ relaunch. The implementation changes are on personal `main` and active on
 the Mac. Hosted deployments were outside this rollout.
 
 For the next scheduled read-only runtime review, verify the bundled version
-against official Node.js 22 release notes and check each profile's Doctor,
+against official Node.js release notes for the bundled major and check each profile's Doctor,
 sync and heartbeat independently. If a OneDrive timeout has recurred, inspect
 the ERS supervisor history for the launch request and a later successful
-cycle. Local health reports and the Finder pin are machine state. Keep the
-Node major-version migration in the [project backlog](../BACKLOG.md).
+cycle. Local health reports and the Finder pin are machine state. The move
+to Node 26 is recorded in [DECISIONS](DECISIONS.md#2026-12-06--move-the-supported-runtime-to-node-26-lts).
 
 ## Installation inventory and native updates — v1.14.2
 
@@ -488,10 +488,10 @@ BRAIN_MENUBAR_BUNDLE_ID="com.example.<brain>-monitor" \
 npm run sync:menubar:install
 ```
 
-The installer bundles a self-contained Node 22 runtime at
+The installer bundles a self-contained Node 26 runtime at
 `Contents/Resources/runtime/node`; it never launches a Homebrew executable.
 For the first install or a runtime update, set `BRAIN_MENUBAR_NODE` to the
-`bin/node` of an official Node 22 macOS distribution for the current architecture.
+`bin/node` of an official Node 26 macOS distribution for the current architecture.
 Its `LICENSE` is copied to `Contents/Resources/ThirdPartyNotices/Node.txt`;
 use `BRAIN_MENUBAR_NODE_LICENSE` if the licence is stored separately. A binary
 already inside a portable Monitor package can also supply its adjacent notice.
