@@ -42,8 +42,12 @@ real cost is that the fallback fails silently whenever the wording differs.
 - **Model:** OpenAI `text-embedding-3-large` with `dimensions: 1536`, which fits
   the standard pgvector HNSW limit. Re-check the price at build; the expected
   cost is under $0.10 for the whole JEM corpus (~0.6 MB of text).
-- **Chunking:** reuse the heading-aware Markdown chunker, under 1,800 characters
-  per chunk, with the file and heading path prefixed to each chunk.
+- **Chunking (v1.18.0, layout `passages-v2`):** each row is one answerable
+  passage: a paragraph, a top-level list item with its sub-items, or a table
+  row. Tiny neighbours in the same section merge up to 160 characters; anything
+  over 1,200 characters splits at a line boundary. Each passage is embedded with
+  its file, heading path and (for table rows) the table's header row, so short
+  passages keep their meaning. Heading-only text is not a passage.
 - **Indexing:** a background reconcile in the hosted process (at startup, then
   every `BRAIN_SEMANTIC_RECONCILE_MS`, default 60 s) compares each live
   document's content hash with the indexed one, re-embeds only changed
@@ -59,22 +63,19 @@ real cost is that the fallback fails silently whenever the wording differs.
   results must not get worse.
   - If the provider fails or times out, search returns keyword results and says
     semantic results were unavailable.
-- **Excerpts (v1.17.1):** a matched chunk can hold several passages, of which
-  only some answer the question. Each passage (paragraph, top-level bullet with
-  its sub-bullets, or table row) is scored against the query with the same
-  model, in one extra embeddings call per search. Passages within 0.10 of the
-  best one are kept, together with the heading or table header above them, and
-  gaps are marked `…`. Nothing is cut blindly:
-  - chunks under 600 characters or with a single passage are shown whole;
-  - so are chunks where the kept passages already hold 90% of the text;
-  - so is everything if scoring fails;
-  - each trim reports how many passages it left out.
-
-  Chunks holding only headings are skipped, and identical source chunks stored
-  under two artifacts are shown once. Line numbers point at the first kept
-  passage. Tuned on live scores (v1.17.2): curated sections usually score
-  within the margin and stay whole; trims mostly remove PDF page furniture and
-  neighbouring sections.
+- **Results (v1.18.0):** search fetches the top max(4×topK, 40) passages in
+  one query, groups them by file and heading path, and shows each group's hits
+  in document order, with `…` between non-adjacent passages. Relevance comes
+  from the index itself, so there is no second scoring call and no tuned trim
+  threshold (this replaced the v1.17.1–v1.17.2 query-time excerpting, which
+  cost a second embeddings call, ~300 ms median). Identical source passages
+  stored under two artifacts are shown once. Query embeddings are cached in
+  process (LRU, 256 entries).
+- **Layout changes are blue/green:** the `model` column holds the index key,
+  `<model>@<layout>`. A new layout builds alongside the old one; search keeps
+  serving the old key until every live document is indexed under the new one,
+  then rows under other keys are retired. A half-built index is never served,
+  and the doctor shows `building_new_layout` meanwhile.
 - **Scope:** curated Brain files plus the source archive. Exclude operational and
   archive files (the same rule as search), sync-recovery copies, and any source
   category listed in `BRAIN_SEMANTIC_EXCLUDE_SOURCE_CATEGORIES` (default

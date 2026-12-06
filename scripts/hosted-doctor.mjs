@@ -643,7 +643,9 @@ async function readSemanticIndexStatus() {
   addCheck("semantic_index", status.stale === 0 && status.chunks > 0 ? "pass" : "info", {
     brainId,
     model: config.model,
-    state: status.chunks === 0 ? "not_built" : status.stale === 0 ? "current" : "stale_documents",
+    // A layout change builds alongside the served index; report it as building, not stale.
+    state: status.servingKey !== status.indexKey ? "building_new_layout"
+      : status.chunks === 0 ? "not_built" : status.stale === 0 ? "current" : "stale_documents",
     ...status,
   });
 }

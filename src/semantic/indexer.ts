@@ -52,7 +52,7 @@ export class SemanticIndexer {
       const result = await this.index.reconcile(this.brainId);
       this.state.lastResult = result;
       this.state.lastError = null;
-      if (result.embeddedDocuments || result.removedDocuments || result.failed) {
+      if (result.embeddedDocuments || result.removedDocuments || result.failed || result.retiredRows) {
         this.log(JSON.stringify({ event: "semantic_reconcile", brainId: this.brainId, ms: Date.now() - started, ...result }));
       }
       return result;

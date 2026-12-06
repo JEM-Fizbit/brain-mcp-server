@@ -35,9 +35,7 @@ export function registerSemanticTools(server: McpServer): void {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
         assertOperationSupported(ctx.brain, ctx.role, activeBrainStore().capabilities, "brain_semantic_search");
-        const { index } = activeSemantic(ctx.brain)!;
-        const vector = await index.embedQuery(query);
-        const results = await index.excerpt(vector, await index.search(ctx.brainId, query, { topK: top_k, scopes: ["brain", "sources"], vector }));
+        const results = await activeSemantic(ctx.brain)!.index.search(ctx.brainId, query, { topK: top_k, scopes: ["brain", "sources"] });
         if (results.length === 0) {
           return { content: [{ type: "text", text: `No semantic matches found for "${query}". The index may still be building; brain_search also has keyword results.` }] };
         }
@@ -47,9 +45,6 @@ export function registerSemanticTools(server: McpServer): void {
             `Score: ${result.score.toFixed(4)}`,
             "",
             result.text,
-            ...(result.omittedPassages
-              ? ["", `(${result.omittedPassages} less related passage${result.omittedPassages === 1 ? "" : "s"} omitted; read the file for the full section)`]
-              : []),
           ].join("\n"))
           .join("\n\n---\n\n");
         return { content: [{ type: "text", text }] };

@@ -47,8 +47,25 @@ test('pgvector index embeds live knowledge, hydrates current text and never show
   const provider = new FakeEmbeddingProvider();
   const index = new PgSemanticIndex(pool, provider, { ...semanticConfig({}), model: provider.model });
 
+  // A previous layout's rows keep serving until the current layout is complete.
+  const legacyKey = `${provider.model}`;
+  const legacyText = '# Legacy\n\nOld layout row about annoyances.\n';
+  const legacy = await write('legacy.md', legacyText);
+  await pool.query(`insert into brain.semantic_chunks (brain_id, scope, document_key, document_sha256, chunk_ordinal, heading, char_start, char_end, model, embedding)
+    values ($1, 'brain', 'legacy.md', $2, 1, 'Legacy', 0, $3, $4, $5::extensions.vector)`,
+    [brainId, sha(legacyText), legacyText.length, legacyKey, `[${(await provider.embed(['annoyances'])).vectors[0].join(',')}]`]);
+  assert.equal(await index.servingKey(brainId), legacyKey);
+  const partial = await index.reconcile(brainId, { maxDocuments: 1 });
+  assert.equal(partial.complete, false);
+  assert.equal(await index.servingKey(brainId), legacyKey, 'a half-built layout is never served');
+  assert.equal((await index.search(brainId, 'annoyances', { topK: 3, scopes: ['brain'] }))[0].filename, 'legacy.md');
+  await store.proposeDeletion({ brainId, filename: 'legacy.md', baseRevisionId: legacy.head.revisionId, origin: 'hosted_mcp' });
+
   const first = await index.reconcile(brainId);
-  assert.equal(first.embeddedDocuments, 3, 'two knowledge files and one non-personal source');
+  assert.equal(first.complete, true);
+  assert.equal(first.retiredRows, 1, 'the earlier layout is retired once the current one is complete');
+  assert.equal(await index.servingKey(brainId), index.indexKey);
+  assert.equal(partial.embeddedDocuments + first.embeddedDocuments, 3, 'two knowledge files and one non-personal source');
   assert.equal(first.failed, 0);
   const inputsAfterFirst = provider.inputs;
   const second = await index.reconcile(brainId);
@@ -58,7 +75,7 @@ test('pgvector index embeds live knowledge, hydrates current text and never show
   const [hit] = await index.search(brainId, 'what annoys me at work', { topK: 3, scopes: ['brain'] });
   assert.equal(hit.filename, '03_work_style.md');
   assert.equal(hit.heading, 'Work style > Frustrations & Pet Peeves');
-  assert.equal(hit.lineNumber, 5);
+  assert.equal(hit.lineNumber, 7, 'points at the matching passage, not the section heading');
   assert.match(hit.text, /Slow decisions/);
   const all = await index.search(brainId, 'annoyances', { topK: 10, scopes: ['brain', 'sources'] });
   assert.ok(!all.some(h => h.filename === 'LOG.md' || h.filename.startsWith('archive/')), 'operational and archive files are not indexed');
