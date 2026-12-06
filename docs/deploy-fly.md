@@ -19,6 +19,17 @@ connector: 666 chunks, nothing skipped. `ers-brain-mcp` keeps its own
 `fly.toml` and was not changed. `miladvector` stays at 1 GB, which its 812 MB
 peak needs.
 
+## Passage-level semantic index — v1.18.0 / v1.18.1, 6 December 2026
+
+JEM v1.18.0 (`9d94ac9`) deployed through `deploy:guarded` at 00:13 UTC and
+v1.18.1 (`86dfe0c`) at 00:18 UTC, both from annotated tags with the guard's
+tests passing. Fly's default (Depot) builder failed twice on v1.18.0 with a
+transport error and a deadline; both deploys succeeded with `--depot=false`,
+passed through a `BRAIN_FLY_BIN` wrapper. The new index layout built itself
+and cut over without serving a partial index; the doctor reports
+`semantic_index` current on the new key. No migration, secret or `fly.toml`
+change. Results are in spec 027. `ers-brain-mcp` is unchanged.
+
 ## Hosted semantic retrieval — v1.17.0, 5 December 2026
 
 JEM v1.17.0 deployed through `deploy:guarded` from annotated tag v1.17.0

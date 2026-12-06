@@ -126,6 +126,29 @@ personal connector returned the matching work-style section first for a
 question that shares no wording with it. The key is a service-account key
 scoped to the `JEM Brain` OpenAI project, held only in the Fly secret.
 
+## Passage index on JEM, 6 December 2026
+
+v1.18.0 built the `passages-v2` layout alongside the old one in 54 seconds:
+115 documents, 2,992 passages, 310k tokens. Search kept serving the old rows
+until the build was complete, then the 1,300 old rows were retired. The Node
+process peaked at 140 MB, with 339 MB still available. v1.18.1 added the
+proximity rule. Measured on the live machine (8 questions, median / max):
+
+| | v1.17.2 (chunks + excerpt call) | v1.18.1 (passages) |
+|---|---|---|
+| Semantic search, new query | ~530 ms / ~1.1 s | 236 ms / 425 ms |
+| Semantic search, repeated query | same | 52 ms / 68 ms |
+| Largest of 5 results | up to 1,800 chars, then trimmed | median 2.4k / max 3.4k chars |
+
+| Hybrid eval (36 cases) | Paraphrase hit@5 | Exact hit@5 | MRR |
+|---|---|---|---|
+| Natural question | 100% | 100% | 0.94 (was 0.94) |
+| Agent keyword query | 100% | 100% | 0.86 (was 0.90) |
+
+Every expected file is still in the top five. Keyword-style queries rank the
+expected file slightly lower on average; watch this, but no fix is warranted
+on six-case evidence.
+
 ## Rollout
 
 1. Merge the code. The production migration (`create extension vector`, the new
