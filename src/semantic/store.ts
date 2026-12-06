@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { isDefaultKnowledgeSearchPath } from "../search-ranking.js";
-import { chunkPassages, embeddingInput, isHeadingOnly, lineNumberAt, PASSAGE_LAYOUT, sha256, type TextChunk } from "./chunk.js";
+import { chunkPassages, embeddingInput, isHeadingOnly, lineNumberAt, MAX_PASSAGE_CHARS, PASSAGE_LAYOUT, sha256, type TextChunk } from "./chunk.js";
 import type { EmbeddingProvider } from "./provider.js";
 import type { SemanticConfig } from "./config.js";
 
@@ -49,6 +49,8 @@ const VECTOR = "extensions.vector";
 const literal = (vector: number[]) => `[${vector.map((value) => Number(value).toPrecision(7)).join(",")}]`;
 const QUERY_CACHE_SIZE = 256;
 const INSERT_BATCH = 200;
+/** Most passages shown in one result; rows arrive best first, so the strongest are kept. */
+const MAX_PASSAGES_PER_RESULT = 4;
 
 /** pgvector-backed derived index over live revisions and source texts (spec 027). */
 export class PgSemanticIndex {
@@ -254,8 +256,12 @@ export class PgSemanticIndex {
       [brainId, literal(vector), await this.servingKey(brainId), options.scopes, Math.max(options.topK * 4, 40)],
     );
     const contents = new Map<string, string | null>();
-    const groups = new Map<string, { scope: "brain" | "sources"; filename: string; heading: string | null; content: string;
-      score: number; spans: Array<{ start: number; end: number }> }>();
+    type Group = { scope: "brain" | "sources"; filename: string; heading: string | null; content: string;
+      score: number; spans: Array<{ start: number; end: number }> };
+    // A result is a cluster of nearby passages in one section, best first.
+    // Proximity matters for long unheaded sources (PDFs), where a section is the whole file.
+    const groups: Group[] = [];
+    const bySection = new Map<string, Group[]>();
     const seen = new Set<string>();
     for (const row of rows.rows) {
       const filename = row.scope === "brain" ? row.document_key : row.document_key.replace(/#[^#]*$/, "");
@@ -274,16 +280,20 @@ export class PgSemanticIndex {
       const identity = `${row.scope}:${filename}:${row.char_start}:${row.document_sha256}`;
       if (seen.has(identity)) continue;
       seen.add(identity);
-      const groupKey = `${row.scope}:${filename}:${row.heading ?? ""}`;
-      const group = groups.get(groupKey);
-      if (group) {
-        group.spans.push({ start: row.char_start, end: row.char_end });
-      } else if (groups.size < options.topK) {
-        groups.set(groupKey, { scope: row.scope, filename, heading: row.heading, content, score: 1 - Number(row.distance),
-          spans: [{ start: row.char_start, end: row.char_end }] });
+      const sectionKey = `${row.scope}:${filename}:${row.heading ?? ""}`;
+      const section = bySection.get(sectionKey) ?? [];
+      const near = section.find((group) => group.spans.some((span) =>
+        row.char_start - span.end <= MAX_PASSAGE_CHARS && span.start - row.char_end <= MAX_PASSAGE_CHARS));
+      if (near) {
+        if (near.spans.length < MAX_PASSAGES_PER_RESULT) near.spans.push({ start: row.char_start, end: row.char_end });
+      } else if (groups.length < options.topK) {
+        const group: Group = { scope: row.scope, filename, heading: row.heading, content, score: 1 - Number(row.distance),
+          spans: [{ start: row.char_start, end: row.char_end }] };
+        groups.push(group);
+        bySection.set(sectionKey, [...section, group]);
       }
     }
-    return [...groups.values()].map((group) => {
+    return groups.map((group) => {
       const spans = group.spans.sort((a, b) => a.start - b.start);
       const parts: string[] = [];
       spans.forEach((span, index) => {

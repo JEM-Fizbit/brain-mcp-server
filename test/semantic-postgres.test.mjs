@@ -99,4 +99,14 @@ test('pgvector index embeds live knowledge, hydrates current text and never show
   assert.equal(fourth.removedDocuments, 1);
   const status = await index.status(brainId);
   assert.deepEqual([status.documents, status.indexed, status.stale], [2, 2, 0]);
+
+  // An unheaded document (like a converted PDF) is one section; far-apart matches stay separate, short results.
+  const filler = Array.from({ length: 10 }, (_, i) => `Paragraph ${i} ` + Array.from({ length: 40 }, (_, j) => `word${i}x${j}`).join(' ')).join('\n\n');
+  await write('notes.md', `Opening: soup and bread are the favourites.\n\n${filler}\n\nClosing: noodles are eaten weekly.\n`);
+  await index.reconcile(brainId);
+  const notes = (await index.search(brainId, 'favourite dishes', { topK: 20, scopes: ['brain'] })).filter(h => h.filename === 'notes.md');
+  const opening = notes.find(h => /Opening/.test(h.text));
+  const closing = notes.find(h => /Closing/.test(h.text));
+  assert.ok(opening && closing && opening !== closing, 'distant matches are separate results');
+  for (const hit of notes) assert.ok(hit.passages <= 4 && !(/Opening/.test(hit.text) && /Closing/.test(hit.text)));
 });

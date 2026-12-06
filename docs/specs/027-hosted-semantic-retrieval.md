@@ -64,8 +64,12 @@ real cost is that the fallback fails silently whenever the wording differs.
   - If the provider fails or times out, search returns keyword results and says
     semantic results were unavailable.
 - **Results (v1.18.0):** search fetches the top max(4×topK, 40) passages in
-  one query, groups them by file and heading path, and shows each group's hits
-  in document order, with `…` between non-adjacent passages. Relevance comes
+  one query and clusters them: passages join a result only when they share a
+  file and heading path and sit within 1,200 characters of each other, at most
+  four per result, shown in document order with `…` between non-adjacent
+  passages. (v1.18.1 added the proximity rule: unheaded sources such as PDFs
+  are a single section, and v1.18.0 merged every hit in one into a ~10k-character
+  result.) Relevance comes
   from the index itself, so there is no second scoring call and no tuned trim
   threshold (this replaced the v1.17.1–v1.17.2 query-time excerpting, which
   cost a second embeddings call, ~300 ms median). Identical source passages
