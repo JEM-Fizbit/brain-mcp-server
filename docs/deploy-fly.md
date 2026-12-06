@@ -1,5 +1,27 @@
 # Fly Deployment
 
+## Node 26 LTS runtime — v1.19.0, 6 December 2026
+
+`jem-brain-mcp` runs [annotated v1.19.0](https://github.com/JEM-Fizbit/brain-mcp-server/tree/v1.19.0)
+on `node:26-slim`, deployed through the guarded path at 01:05 UTC. Node 22
+reaches end-of-life on 30 April 2027; Node 26 is supported until 30 April 2029
+([decision](DECISIONS.md#2026-12-06--move-the-supported-runtime-to-node-26-lts)).
+The release gate ran on Node 26.14.0: 711 tests, 695 passed, 16 optional
+Postgres-fixture skips, no failures and no deprecation warnings.
+
+| Check after deploy | Result |
+|---|---|
+| Runtime inside the machine | Node v26.14.0, npm 11.21.3 |
+| `/health` and unauthenticated `/mcp` | ok, version 1.19.0; 401 |
+| Doctor, 39 s after deploy | pass: 15 checks passed, 2 informational |
+| Authenticated read, `brain_search`, semantic search | all returned current content; 0 open conflicts |
+| Memory on the 512 MB VM | server process 100 MB resident, 324 MB available |
+
+`ers-brain-mcp` still runs v1.16.4 on Node 22 from its overlay checkout until
+John approves its rollout.
+The local developer Monitor runs JEM and ERS sync from one bundled Node 22.23.5
+runtime, so moving it to Node 26 also waits for that approval.
+
 ## JEM VM right-sized to 512 MB — 2 December 2026
 
 The November Fly invoice was $15.39. Two always-on shared-cpu-1x 1 GB machines
