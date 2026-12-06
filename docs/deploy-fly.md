@@ -19,8 +19,15 @@ Postgres-fixture skips, no failures and no deprecation warnings.
 
 `ers-brain-mcp` still runs v1.16.4 on Node 22 from its overlay checkout until
 John approves its rollout.
-The local developer Monitor runs JEM and ERS sync from one bundled Node 22.23.5
-runtime, so moving it to Node 26 also waits for that approval.
+
+With John's approval, the local developer Monitor's bundled runtime moved from
+Node 22.23.5 to the official, signature-verified Node 26.14.0 at 01:14 UTC. The
+app was backed up first. Only the runtime version and hash changed in its
+generated config. After a clean restart, every sync, Cockpit and Doctor child ran
+the new binary with no orphans. JEM sync reported 80 files and ERS sync 116
+OneDrive files unchanged, with 0 conflicts and no errors. Full Disk Access
+survived the re-sign. Both profiles' Doctors passed with 15 checks passing and
+2 informational. The ERS hosted server was not touched.
 
 ## JEM VM right-sized to 512 MB — 2 December 2026
 
