@@ -18,8 +18,7 @@ const defaultBrainDirs = {
     os.homedir(),
     "Library",
     "CloudStorage",
-    "OneDrive-SharedLibraries-ERSGenomics",
-    "Systems & IT - Documents",
+    "OneDrive-ERSGenomics-Systems&IT",
     "01_ers-brain",
     "brain"
   ),
