@@ -549,6 +549,13 @@ Mac sync operator. SharePoint version history remains the exact human-editor
 record until Graph editor passthrough is implemented. Omit the setting for an
 ordinary local filesystem profile; it defaults to `local_filesystem`.
 
+On macOS a `sharepoint` profile under `~/Library/CloudStorage` must sit inside a live OneDrive
+sync folder, one whose root carries the `com.apple.file-provider-domain-id` attribute. `push`, `pull`, `once` and every `watch` cycle check this first and refuse to sync
+otherwise, so the Monitor shows an error instead of a quiet "OK" while changes go nowhere.
+OneDrive can disconnect a root without deleting it (it did on 5 December 2026); when that
+happens, point the profile's `brainDir` at the live library folder. If the attribute cannot be
+read, the check is skipped rather than blocking sync.
+
 Manual `hosted:doctor` and `smoke:hosted:oauth` commands use the same boundary.
 Select a profile from this owner-only generated config rather than relying on
 the repo's ambient `.env.local`:

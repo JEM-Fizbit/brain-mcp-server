@@ -10,6 +10,7 @@ import {
 import { LocalSyncAgent } from "./local-sync-agent.js";
 import { PostgresRevisionStore } from "./postgres-revision-store.js";
 import { summarizeReport } from "./report-summary.js";
+import { assertLiveSyncRoot } from "./sync-root-guard.js";
 import type { RevisionStore } from "./types.js";
 import {
   applyBrainMonitorProfileEnvSync,
@@ -424,6 +425,9 @@ async function runWithConfig(
   });
 
   try {
+    if (command === "push" || command === "pull" || command === "once") {
+      await assertLiveSyncRoot(config.brainDir, { surface: config.localEditSurface });
+    }
     if (command === "rebase-state") {
       writeJson({
         command,
@@ -529,6 +533,9 @@ async function runWithConfig(
                 }, config.cycleTimeoutMs);
               }),
               (async () => {
+                // Checked every cycle: OneDrive can disconnect a sync root while the watcher runs.
+                stage = "sync.root_check";
+                await assertLiveSyncRoot(config.brainDir, { surface: config.localEditSurface });
                 const report = await agent.syncOnce();
                 if (timedOut) return;
                 const summary = summarizeReport(report);
