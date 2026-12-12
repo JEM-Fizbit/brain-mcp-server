@@ -967,6 +967,45 @@ duration in an older row is not sufficient evidence to exclude database waits.
 
 Routine refresh remains read-only. Lint runs and fix application happen only on explicit button presses. The additional usage and operation-log views use bounded server-side Postgres reads over the existing telemetry table. They do not add hidden writes, a metrics daemon, another datastore, or a separate analytics service.
 
+### Explicitly clearing a verified repair
+
+An owner's explicit request to clear resolved warnings can establish a local
+current-health boundary. The doctor reads an optional, owner-only (0600), regular
+file named `hosted-doctor-health-baseline.json` beside that profile's sync health
+file. It is never created or advanced by routine polling. Record version `1`,
+the exact `brainId`, reason `verified_repair`, a fixed `since` timestamp at the
+actual repair, `verifiedAt`, and the selected check names. Only
+`user_operation_latency` and `hosted_mcp_auth_failures` are eligible. Verification
+must record passing hosted health, sync health and an authenticated hosted read,
+zero open conflicts and the observed server version. Set the boundary only
+after reviewing all observations since the repair; do not move it past an
+unresolved failure just to turn the badge green.
+
+Current latency SLOs and auth counts use observations at or after that boundary;
+new evidence continues through the existing classifiers and thresholds. Other
+health checks are untouched. Full latency trends and operation logs remain
+historical, and auth details retain `historicalAssessment`. `healthBaseline`
+and `currentHealthSampleCount` identify the current assessment's scope. A changed
+or removed boundary invalidates the operation cache. Missing, malformed,
+cross-Brain, public-readable, symlinked or future-dated evidence is ignored,
+restoring the ordinary assessment; it never suppresses an alarm.
+
+This is an explicit local owner acknowledgement, not a change to hosted auth
+enforcement or Slack incident history. Doctor and Slack still share the same
+classifier for the same evidence; only the local Monitor's reviewed assessment
+has the additional boundary. Removing the file restores the original windows.
+No telemetry rows are deleted and no service restart is required for the doctor
+to read it on its next scheduled run.
+
+**12 December 2026 verification:** at John's explicit request, JEM's reviewed
+boundary was set to the verified v1.19.1 repair at 00:48:44 UTC. Fresh reports
+then passed for both JEM and ERS; JEM's current read p95 was 677 ms, with the
+full historical sample set retained. ERS had already cleared through its normal
+window and needed no boundary. The full Node 26 suite passed (710 passes,
+16 optional skips), including regressions proving that new auth failures and
+slow reads still raise their original warnings. This local doctor change
+required no hosted deployment or Monitor reinstall.
+
 ## Next Hardening
 
 - Add an explicitly reviewed inbox-ingestion workflow only when its classification and source-record contract is specified; the current Maintenance scan remains visibility-only.

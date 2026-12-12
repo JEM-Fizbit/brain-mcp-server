@@ -1,6 +1,7 @@
 import { hostedLintFingerprint, refreshLintCache, readLintCache, validLintAssessment } from "./lib/lint-cache.mjs";
 import {readRegistry, selectCredential, credentialStatus, managedFlyEnv} from "./lib/fly-credentials.mjs";
 import { evaluateSupervision } from "./lib/sync-supervision.mjs";
+import { readHealthBaseline, baselineForCheck, currentHealthRows } from "./lib/doctor-health-baseline.mjs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -99,6 +100,9 @@ const userOperationTelemetryCacheFile =
 const userOperationTelemetryRefreshMs = Math.max(
   60_000,
   Number(process.env.BRAIN_DOCTOR_OPERATION_REFRESH_MS || 15 * 60 * 1000)
+);
+const healthBaseline = await readHealthBaseline(
+  path.join(path.dirname(healthFile), "hosted-doctor-health-baseline.json"), brainId
 );
 // Spec 019 phase 1. `hosted-doctor.out.json` is overwritten every cycle, so a
 // failing snapshot is gone before it can be examined and a one-off cannot be
@@ -463,6 +467,8 @@ async function addFreshOperationCacheCheck() {
       cache.version !== 1 ||
       cache.brainId !== brainId ||
       cache.check?.name !== "user_operation_latency" ||
+      JSON.stringify(cache.check.details?.healthBaseline || null) !==
+        JSON.stringify(baselineForCheck(healthBaseline, "user_operation_latency")) ||
       ageMs < 0 ||
       ageMs > userOperationTelemetryRefreshMs
     ) {
@@ -1214,9 +1220,12 @@ function addUserOperationLatencyCheck({
   const slowestOperations = slowestLatencyOperations([...history, ...clientHistory]);
   const operations = history.slice(-12).reverse();
   const clientOperations = clientHistory.slice(-12).reverse();
+  const baseline = baselineForCheck(healthBaseline, "user_operation_latency");
+  const currentHistory = currentHealthRows(history, baseline);
+  const currentClientHistory = currentHealthRows(clientHistory, baseline);
   const performance = diagnoseLatencyPerformance({
-    history,
-    clientHistory,
+    history: currentHistory,
+    clientHistory: currentClientHistory,
     thresholds: latencySloThresholds,
   });
 
@@ -1246,6 +1255,8 @@ function addUserOperationLatencyCheck({
     toolSummaries,
     slowestOperations,
     performanceStatus: performance.status,
+    healthBaseline: baseline,
+    currentHealthSampleCount: currentHistory.length + currentClientHistory.length,
     slo: performance.slo,
     performanceFindings: performance.findings,
     dbSpanTargets: performance.dbSpanTargets,
@@ -1559,7 +1570,8 @@ async function checkAuthFailures() {
     } catch {
       registeredClientIds = undefined;
     }
-    const summary = authFailureSummaryFromSyncEventRows(result.rows, {
+    const baseline = baselineForCheck(healthBaseline, "hosted_mcp_auth_failures");
+    const options = {
       windowMinutes,
       warnThreshold,
       failThreshold,
@@ -1567,12 +1579,17 @@ async function checkAuthFailures() {
       recentLimit: authFailureRecentLimit,
       staleGraceMinutes: authStaleGraceMinutes,
       registeredClientIds,
-    });
+    };
+    const historical = authFailureSummaryFromSyncEventRows(result.rows, options);
+    const summary = baseline ? authFailureSummaryFromSyncEventRows(currentHealthRows(result.rows, baseline), options) : historical;
     // effectiveStatus encodes the stale-connector downgrade so the doctor verdict
-    // and the Slack alerter (which reads the same field) always agree.
+    // and the Slack alerter agree for the same evidence. An explicit local
+    // repair baseline scopes only Monitor's current assessment, not Slack history.
     const status = summary.effectiveStatus || "pass";
     addCheck("hosted_mcp_auth_failures", status, {
       ...summary,
+      healthBaseline: baseline,
+      ...(baseline ? { historicalAssessment: historical } : {}),
       eventLimit: authFailureEventLimit,
       eventLimitReached: result.rows.length >= authFailureEventLimit,
     });

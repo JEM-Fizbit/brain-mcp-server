@@ -48,6 +48,8 @@ This file records the local, hosted, and system-tool assumptions for `brain-mcp-
 
 ### Local-State Mutating
 
+- Creating or updating a profile's owner-only `hosted-doctor-health-baseline.json` explicitly acknowledges a verified repair for Monitor's current-health assessment. It requires the owner's request and fresh hosted-health, sync and authenticated-read evidence. Routine doctor refresh never creates or advances it; see [resolved-warning baselines](hosted-cockpit.md#explicitly-clearing-a-verified-repair).
+
 - `dist/sync/supervisor.js` is Monitor-owned local process supervision, including bounded worker restarts; it is not a read-only check. `SIGUSR1` explicitly retries an exhausted recovery episode, and `SIGUSR2` grants wake grace.
 - `npm run dev`, `npm run start`, `npm run sync -- watch`, `npm run sync -- once`, and `npm run sync -- pull` start processes or update local mirror/state files.
 - `npm run sync:launchd:plist`, `npm run hosted:cockpit:launchd:plist`, `npm run sync:helper:launchd:plist`, and `npm run sync:menubar:launchd:plist` generate local LaunchAgent plists under `tmp/` or configured paths.
