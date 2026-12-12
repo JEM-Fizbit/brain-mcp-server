@@ -1006,6 +1006,22 @@ window and needed no boundary. The full Node 26 suite passed (710 passes,
 slow reads still raise their original warnings. This local doctor change
 required no hosted deployment or Monitor reinstall.
 
+**Session closeout — 12 December 2026.** The direct Codex JEM and ERS
+connections were reauthorized and passed authenticated status reads. The
+installed Monitor's reports at 01:07 UTC passed for both profiles, with healthy
+sync and zero conflicts. JEM serves `v1.19.1` (`8e574f3`), with search speed and
+result parity recorded in the [release receipt](specs/027-hosted-semantic-retrieval.md#search-latency-repair--12-december-2026).
+ERS serves `v1.16.4`. The local doctor code shipped to `main` in `1076f4c`.
+The JEM acknowledgement is device-local, beside its sync health file, and a
+fresh checkout will use the ordinary windows until an operator establishes a
+verified boundary for that installation.
+
+The incident is closed. On the next operational check, verify each hosted
+connection and its corresponding Monitor report. Investigate only new
+findings against current evidence. The [private project backlog](https://github.com/JEM-Fizbit/brain-mcp-server-backlog/blob/main/BACKLOG.md)
+owns remaining improvements and the separate ERS rollout, which stays gated
+on John's cross-licence confirmation.
+
 ## Next Hardening
 
 - Add an explicitly reviewed inbox-ingestion workflow only when its classification and source-record contract is specified; the current Maintenance scan remains visibility-only.
