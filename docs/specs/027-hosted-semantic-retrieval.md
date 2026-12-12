@@ -74,7 +74,12 @@ real cost is that the fallback fails silently whenever the wording differs.
   threshold (this replaced the v1.17.1–v1.17.2 query-time excerpting, which
   cost a second embeddings call, ~300 ms median). Identical source passages
   stored under two artifacts are shown once. Query embeddings are cached in
-  process (LRU, 256 entries).
+  process (LRU, 256 entries); concurrent requests for the same exact trimmed
+  query share their in-flight embedding request, and failed requests can retry.
+  Keyword and semantic retrieval run concurrently before the same fusion step.
+  Candidate documents are hydrated in one current-revision query per scope,
+  preserving the hash checks, candidate budget, ordering, passage grouping,
+  deletion filtering and live-content hydration. Result text is not cached.
 - **Layout changes are blue/green:** the `model` column holds the index key,
   `<model>@<layout>`. A new layout builds alongside the old one; search keeps
   serving the old key until every live document is indexed under the new one,
@@ -152,6 +157,44 @@ rejected: making fusion treat a keyword line inside a semantic passage as the
 same result lowered MRR further (0.86 to 0.81 agent query, 0.94 to 0.91
 natural question), so fusion stays line-exact. No change is warranted on this
 evidence; re-check it when the eval set grows.
+
+## Search latency repair — 12 December 2026
+
+The v1.19.1 candidate removes serial waits without changing retrieval quality:
+keyword and semantic retrieval overlap, candidate documents hydrate in batches,
+and simultaneous identical queries share one embedding request. The embedding
+provider, model, dimensions, scopes, candidate counts, full passage text, hash
+checks and reciprocal-rank fusion remain unchanged. Nothing caches result text
+or returns a faster keyword-only answer in place of successful semantic recall.
+
+Read-only comparisons ran inside JEM's existing Fly machine against its live
+index, alternating baseline/candidate order. The existing private 36-case eval
+plus six fresh controls covered Brain, sources and combined searches. Using the
+same query vectors, **all 84 full result comparisons were identical** across two
+passes; the expected file was in the top five for **36/36 cases on each pass**.
+
+| Measurement | Baseline | Candidate |
+|---|---:|---:|
+| Semantic retrieval excluding embedding, 84 samples, median / p95 | 65 / 83 ms | 20 / 30 ms |
+| Full search, uncached query embeddings, 12 controls, median / p95 | 288 / 1,421 ms | 206 / 624 ms |
+| Full search, cached repeats, 12 controls, median / p95 | 115 / 153 ms | 73 / 107 ms |
+
+Full search means keyword retrieval, semantic retrieval and fusion inside the
+server; it excludes the MCP client's network/auth overhead. The 12-query p95 is
+the largest sample, not a long-run latency guarantee. Those 24 full-search
+baseline/candidate comparisons also returned identical results. New unique
+queries still depend on the external embedding service; its delay is not removed
+or hidden with a shorter fallback timeout. No alarm threshold or history changed.
+
+The investigation also found an instrumentation defect: pooled callback-style
+queries were measured at submission rather than completion. Metadata version 5
+corrects this and attributes queued acquisition to the original caller. Earlier
+tiny SQL timings cannot establish that the database contributed no delay.
+
+Verification: the full Node 26 suite passed (706 passes, 16 optional skips), and
+the semantic pgvector lifecycle test separately passed on a disposable local
+Postgres 17 fixture, including edits, deletions, excluded sources and layout
+cutover. No production schema, data, secret or service-size change is needed.
 
 ## Rollout
 

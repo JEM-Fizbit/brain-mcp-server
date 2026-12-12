@@ -65,7 +65,7 @@ export function registerStatusTools(server: McpServer): void {
     async ({ brain_id, query, scope, max_results, include_operational }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
-        const keyword = await activeBrainStore().searchFiles(
+        const keyword = activeBrainStore().searchFiles(
           ctx.brainId,
           query,
           { scope, maxResults: max_results, includeOperational: include_operational }

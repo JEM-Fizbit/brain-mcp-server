@@ -956,6 +956,15 @@ Slowest Operations is a separate view for the slowest individual operations in t
 
 For each bucket, the cockpit shows latest, average, p50, p95, range, sample count, failed count, DB contribution when present, and a short trendline. Failed samples are counted separately and shown in the recent sample list, but they are not included in the latency averages.
 
+Telemetry metadata version 5 fixes callback-style Postgres measurements.
+`pg.Pool.query` internally uses a callback: its submission return value is not
+query completion. Versions before 5 could therefore understate SQL duration,
+omit returned row counts and miss asynchronous SQL errors on that path.
+Version 5 measures through the completion callback and binds queued acquisitions
+to the requesting operation. The separate acquire/query spans and interval-union
+`wallMs` contract remain unchanged. Historical rows are retained; a tiny SQL
+duration in an older row is not sufficient evidence to exclude database waits.
+
 Routine refresh remains read-only. Lint runs and fix application happen only on explicit button presses. The additional usage and operation-log views use bounded server-side Postgres reads over the existing telemetry table. They do not add hidden writes, a metrics daemon, another datastore, or a separate analytics service.
 
 ## Next Hardening

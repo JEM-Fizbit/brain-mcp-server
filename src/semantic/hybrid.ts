@@ -36,18 +36,21 @@ export interface HybridOutcome { results: SearchResult[]; notice: string | null 
 
 /** Adds semantic recall to keyword results; any semantic failure degrades to keyword-only, visibly. */
 export async function withSemanticRecall(
-  brain: BrainDefinition, query: string, keyword: SearchResult[],
+  brain: BrainDefinition, query: string, keyword: SearchResult[] | Promise<SearchResult[]>,
   options: { scope: "brain" | "sources" | "all"; maxResults: number },
 ): Promise<HybridOutcome> {
   const semantic = activeSemantic(brain);
-  if (!semantic || !query.trim()) return { results: keyword, notice: null };
-  try {
-    const hits = await semantic.index.search(brain.id, query, {
+  if (!semantic || !query.trim()) return { results: await keyword, notice: null };
+  // Start both retrieval paths together. Preserve keyword errors and the
+  // existing visible keyword-only fallback for a failed semantic request.
+  const [results, recall] = await Promise.all([
+    keyword,
+    semantic.index.search(brain.id, query, {
       topK: Math.min(20, Math.max(5, Math.ceil(options.maxResults / 3))),
       scopes: options.scope === "all" ? ["brain", "sources"] : [options.scope],
-    });
-    return { results: fuseResults(keyword, hits, options.maxResults), notice: null };
-  } catch {
-    return { results: keyword, notice: "Semantic results unavailable right now; showing keyword results only." };
-  }
+    }).then(hits => ({ hits, failed: false }), () => ({ hits: [] as SemanticHit[], failed: true })),
+  ]);
+  return recall.failed
+    ? { results, notice: "Semantic results unavailable right now; showing keyword results only." }
+    : { results: fuseResults(results, recall.hits, options.maxResults), notice: null };
 }

@@ -134,8 +134,7 @@ function resultRowCount(result: unknown): number | null {
   return null;
 }
 
-function recordDbSpan(span: DbTelemetrySpan): void {
-  const context = contextStorage.getStore();
+function recordDbSpan(span: DbTelemetrySpan, context = contextStorage.getStore()): void {
   if (!context) return;
   if (context.dbSpans.length >= context.maxDbSpans) {
     context.truncatedDbSpans += 1;
@@ -168,7 +167,7 @@ async function timedQuery<T>(
       ok: true,
       rowCount: resultRowCount(result),
       error: null,
-    });
+    }, context);
     return result;
   } catch (error) {
     recordDbSpan({
@@ -179,7 +178,7 @@ async function timedQuery<T>(
       ok: false,
       rowCount: null,
       error: errorMessage(error),
-    });
+    }, context);
     throw error;
   }
 }
@@ -221,8 +220,41 @@ function instrumentClient(client: pg.PoolClient, label: string): pg.PoolClient {
   const instrumentable = client as InstrumentableClient;
   if (instrumentable.__brainTelemetryInstrumented) return client;
   const originalQuery = instrumentable.query.bind(client);
-  instrumentable.query = ((...args: unknown[]) =>
-    timedQuery(label, args[0], () => originalQuery(...args))) as InstrumentableClient["query"];
+  instrumentable.query = ((...args: unknown[]) => {
+    const context = contextStorage.getStore();
+    if (!context) return originalQuery(...args);
+
+    // Pool.query uses Client.query's callback form. That form returns before
+    // the SQL completes (usually undefined), so awaiting its return value
+    // measures submission, loses row counts and misses asynchronous errors.
+    const last = args.length - 1;
+    const config = args[0] as { callback?: unknown; submit?: unknown } | null;
+    const callback = typeof args[last] === "function" ? args[last]
+      : config && typeof config === "object" && typeof config.callback === "function" ? config.callback : null;
+    if (!callback) return timedQuery(label, args[0], () => originalQuery(...args));
+
+    const descriptor = spanDescriptor(args[0], label);
+    const startedAt = performance.now();
+    let completed = false;
+    const complete = (error: unknown, result: unknown) => {
+      if (completed) return;
+      completed = true;
+      recordDbSpan({
+        ...descriptor, kind: "query", startOffsetMs: startOffset(context, startedAt),
+        durationMs: rounded(performance.now() - startedAt), ok: !error,
+        rowCount: error ? null : resultRowCount(result), error: error ? errorMessage(error) : null,
+      }, context);
+    };
+    const wrapped = function (this: unknown, ...callbackArgs: unknown[]) {
+      complete(callbackArgs[0], callbackArgs[1]);
+      return Reflect.apply(callback as (...args: unknown[]) => unknown, this, callbackArgs);
+    };
+    if (typeof args[last] === "function") args[last] = wrapped;
+    else if (typeof config?.submit === "function") config.callback = wrapped;
+    else args[0] = { ...config, callback: wrapped };
+    try { return originalQuery(...args); }
+    catch (error) { complete(error, undefined); throw error; }
+  }) as InstrumentableClient["query"];
   instrumentable.__brainTelemetryInstrumented = true;
   return client;
 }
@@ -246,6 +278,7 @@ export function instrumentPostgresPool(pool: pg.Pool, label = "postgres"): pg.Po
 
   instrumentable.connect = ((...args: unknown[]) => {
     const startedAt = performance.now();
+    const context = contextStorage.getStore();
 
     if (typeof args[0] === "function") {
       const callback = args[0] as (
@@ -258,9 +291,15 @@ export function instrumentPostgresPool(pool: pg.Pool, label = "postgres"): pg.Po
         client?: pg.PoolClient,
         release?: unknown
       ) => {
-        const isNew = Boolean(client) && !isInstrumentedClient(client!);
-        recordAcquireSpan(label, startedAt, isNew, error);
-        callback(error, client ? instrumentClient(client, label) : client, release);
+        const finish = () => {
+          const isNew = Boolean(client) && !isInstrumentedClient(client!);
+          recordAcquireSpan(label, startedAt, isNew, error);
+          callback(error, client ? instrumentClient(client, label) : client, release);
+        };
+        // A queued acquisition may be delivered by another request releasing
+        // its client. Attribute the query to the caller, not that request.
+        if (context) contextStorage.run(context, finish);
+        else contextStorage.exit(finish);
       }) as never);
     }
 

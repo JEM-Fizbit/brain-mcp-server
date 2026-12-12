@@ -4,7 +4,9 @@ import { chunkPassages, embeddingInput, isHeadingOnly, lineNumberAt } from '../d
 import { fuseResults, withSemanticRecall } from '../dist/semantic/hybrid.js';
 import { OpenAIEmbeddingProvider, EmbeddingProviderError } from '../dist/semantic/provider.js';
 import { semanticIndexAvailable } from '../dist/semantic/config.js';
-import { setEmbeddingProviderForTests } from '../dist/semantic/active.js';
+import { activeSemantic, setEmbeddingProviderForTests } from '../dist/semantic/active.js';
+import { PgSemanticIndex } from '../dist/semantic/store.js';
+import { semanticConfig } from '../dist/semantic/config.js';
 import { FakeEmbeddingProvider } from './semantic-fake-provider.mjs';
 
 test('passages are answerable units with heading paths, table headers and exact offsets', () => {
@@ -110,6 +112,62 @@ test('provider rejects a response with the wrong dimensions', async () => {
   await assert.rejects(provider.embed(['one']), /embedding_provider_malformed_response/);
 });
 
+test('simultaneous identical queries share one embedding; failures can retry and different text stays distinct', async () => {
+  let calls = 0, release;
+  const provider = { model: 'fixture', dims: 3, embed: () => {
+    calls++;
+    return new Promise(resolve => { release = () => resolve({ vectors: [[1, 2, 3]], tokens: 1 }); });
+  } };
+  const index = new PgSemanticIndex({}, provider, semanticConfig({}));
+  const first = index.embedQuery('same query'), second = index.embedQuery(' same query ');
+  assert.equal(calls, 1);
+  release();
+  assert.deepEqual(await Promise.all([first, second]), [[1, 2, 3], [1, 2, 3]]);
+  assert.deepEqual(await index.embedQuery('same query'), [1, 2, 3]);
+  assert.equal(calls, 1);
+  const different = index.embedQuery('Same query');
+  assert.equal(calls, 2, 'no lossy case-folding or semantic approximation in the cache');
+  release(); await different;
+  provider.embed = async () => { calls++; throw new Error('temporary failure'); };
+  await assert.rejects(index.embedQuery('retry query'), /temporary failure/);
+  provider.embed = async () => { calls++; return { vectors: [[3, 2, 1]], tokens: 1 }; };
+  assert.deepEqual(await index.embedQuery('retry query'), [3, 2, 1]);
+  assert.equal(calls, 4, 'a failed request must not poison the cache');
+});
+
+test('batched semantic hydration keeps rank, skips stale/deleted revisions and respects visible files', async () => {
+  const rows = [
+    ['a.md', 'a', 'Alpha answer.', 'brain'],
+    ['stale.md', 'old', 'Old answer.', 'brain'],
+    ['deleted.md', 'deleted', 'Deleted answer.', 'brain'],
+    ['hidden.md', 'hidden', 'Hidden answer.', 'brain'],
+    ['sources/note.md#id', 's', 'Source answer.', 'sources'],
+  ].map(([document_key, document_sha256, text, scope], i) => ({
+    document_key, document_sha256, scope, source_artifact_id: scope === 'sources' ? 'id' : null,
+    heading: null, char_start: 0, char_end: text.length, distance: i / 10,
+  }));
+  const queries = [];
+  const pool = { query: async (sql, values) => {
+    queries.push(values);
+    if (sql.includes('from brain.semantic_chunks')) return { rows };
+    if (sql.includes('from brain.brain_files')) {
+      assert.deepEqual(values[1], ['a.md', 'stale.md', 'deleted.md']);
+      return { rows: [{ filename: 'a.md', content: 'Alpha answer.', content_sha256: 'a' },
+        { filename: 'stale.md', content: 'New answer.', content_sha256: 'new' }] };
+    }
+    return { rows: [{ artifact_id: 'id', content: 'Source answer.', content_sha256: 's' }] };
+  } };
+  const index = new PgSemanticIndex(pool, { model: 'fixture', dims: 3 }, semanticConfig({}));
+  index.servingKey = async () => 'fixture';
+  const hits = await index.search('selected-brain', 'question', {
+    topK: 5, scopes: ['brain', 'sources'], vector: [1, 2, 3],
+    visibleFiles: new Set(['a.md', 'stale.md', 'deleted.md']),
+  });
+  assert.deepEqual(hits.map(h => [h.filename, h.text]), [['a.md', 'Alpha answer.'], ['sources/note.md', 'Source answer.']]);
+  assert.equal(queries.length, 3, 'one candidate query and one hydration query per scope');
+  assert.ok(queries.every(values => values[0] === 'selected-brain'), 'every batch is Brain-bound');
+});
+
 test('semantic retrieval is off unless the deployment opts in for its own Brain', () => {
   const brain = { id: 'ai-brain-jem', storage_backend: 'postgres', storage_config: {} };
   const env = { BRAIN_REVISION_STORE: 'postgres', BRAIN_SEMANTIC_BACKEND: 'pgvector', BRAIN_ID: 'ai-brain-jem', BRAIN_REVISION_DATABASE_URL: 'postgres://x', OPENAI_API_KEY: 'k' };
@@ -137,4 +195,25 @@ test('hybrid search degrades to keyword results with a visible notice when the p
   assert.match(outcome.notice, /Semantic results unavailable right now; showing keyword results only/);
   const off = await withSemanticRecall({ ...brain, id: 'ers-brain' }, 'x', keyword, { scope: 'brain', maxResults: 10 });
   assert.equal(off.notice, null);
+});
+
+test('hybrid retrieval overlaps both paths without changing fusion or swallowing keyword errors', async t => {
+  const keys = ['BRAIN_REVISION_STORE', 'BRAIN_SEMANTIC_BACKEND', 'BRAIN_ID', 'BRAIN_REVISION_DATABASE_URL', 'OPENAI_API_KEY'];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  Object.assign(process.env, { BRAIN_REVISION_STORE: 'postgres', BRAIN_SEMANTIC_BACKEND: 'pgvector', BRAIN_ID: 'ai-brain-jem', BRAIN_REVISION_DATABASE_URL: 'postgres://fixture@127.0.0.1:1/none', OPENAI_API_KEY: 'unused' });
+  setEmbeddingProviderForTests(new FakeEmbeddingProvider());
+  t.after(() => { setEmbeddingProviderForTests(null); for (const key of keys) {
+    if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+  } });
+  const brain = { id: 'ai-brain-jem', storage_backend: 'postgres', storage_config: {} };
+  let releaseKeyword, semanticStarted = false;
+  const keyword = new Promise(resolve => { releaseKeyword = resolve; });
+  const hits = [{ filename: 'a.md', lineNumber: 2, heading: null, text: 'answer', scope: 'brain', score: 0.9 }];
+  activeSemantic(brain).index.search = async () => { semanticStarted = true; return hits; };
+  const outcome = withSemanticRecall(brain, 'question', keyword, { scope: 'brain', maxResults: 10 });
+  assert.equal(semanticStarted, true, 'semantic retrieval starts while keyword retrieval is still pending');
+  releaseKeyword([]);
+  assert.deepEqual(await outcome, { results: fuseResults([], hits, 10), notice: null });
+  await assert.rejects(withSemanticRecall(brain, 'question', Promise.reject(new Error('keyword unavailable')),
+    { scope: 'brain', maxResults: 10 }), /keyword unavailable/);
 });

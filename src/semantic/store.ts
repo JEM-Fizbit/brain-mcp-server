@@ -64,6 +64,7 @@ export class PgSemanticIndex {
   /** Documents known to yield no passages at a given hash (they have no rows). */
   private readonly empty = new Map<string, string>();
   private readonly queryCache = new Map<string, number[]>();
+  private readonly queryPending = new Map<string, Promise<number[]>>();
 
   constructor(
     private readonly pool: pg.Pool,
@@ -130,6 +131,43 @@ export class PgSemanticIndex {
           [brainId, document.artifactId]);
     const row = result.rows[0];
     return row && row.content_sha256 === document.sha ? row.content : null;
+  }
+
+  /** Hydrate the same current revisions in batches, rather than one network round trip per document. */
+  private async searchContents(brainId: string, documents: LiveDocument[]): Promise<Map<string, string | null>> {
+    const contents = new Map<string, string | null>();
+    const brain = documents.filter(document => document.scope === "brain");
+    const sources = documents.filter(document => document.scope === "sources");
+    await Promise.all([
+      brain.length ? (async () => {
+        const result = await this.pool.query<{ filename: string; content: string; content_sha256: string }>(
+          `select r.filename, r.content, r.content_sha256 from brain.brain_files f
+             join brain.brain_file_revisions r on r.id = f.current_revision_id
+            where f.brain_id = $1 and r.filename = any($2::text[]) and r.deleted = false`,
+          [brainId, brain.map(document => document.key)]);
+        const current = new Map(result.rows.map(row => [row.filename, row]));
+        for (const document of brain) {
+          const row = current.get(document.key);
+          contents.set(`brain:${document.key}`, row?.content_sha256 === document.sha ? row.content : null);
+        }
+      })() : undefined,
+      sources.length ? (async () => {
+        const result = await this.pool.query<{ artifact_id: string; content: string; content_sha256: string }>(
+          `select distinct on (t.artifact_id) t.artifact_id, t.content, t.content_sha256
+             from brain.source_artifact_text t
+             join brain.source_artifacts a on a.id = t.artifact_id
+             join brain.sources s on s.id = a.source_id
+            where s.brain_id = $1 and t.artifact_id = any($2::uuid[])
+            order by t.artifact_id, t.created_at desc`,
+          [brainId, sources.map(document => document.artifactId)]);
+        const current = new Map(result.rows.map(row => [row.artifact_id, row]));
+        for (const document of sources) {
+          const row = current.get(document.artifactId!);
+          contents.set(`sources:${document.key}`, row?.content_sha256 === document.sha ? row.content : null);
+        }
+      })() : undefined,
+    ]);
+    return contents;
   }
 
   private isCurrent(document: LiveDocument, indexed: Map<string, string>): boolean {
@@ -255,7 +293,15 @@ export class PgSemanticIndex {
         limit $5`,
       [brainId, literal(vector), await this.servingKey(brainId), options.scopes, Math.max(options.topK * 4, 40)],
     );
-    const contents = new Map<string, string | null>();
+    const documents = new Map<string, LiveDocument>();
+    for (const row of rows.rows) {
+      if (row.scope === "brain" && options.visibleFiles && !options.visibleFiles.has(row.document_key)) continue;
+      const key = `${row.scope}:${row.document_key}`;
+      if (!documents.has(key)) documents.set(key, {
+        scope: row.scope, key: row.document_key, artifactId: row.source_artifact_id, sha: row.document_sha256,
+      });
+    }
+    const contents = await this.searchContents(brainId, [...documents.values()]);
     type Group = { scope: "brain" | "sources"; filename: string; heading: string | null; content: string;
       score: number; spans: Array<{ start: number; end: number }> };
     // A result is a cluster of nearby passages in one section, best first.
@@ -267,11 +313,6 @@ export class PgSemanticIndex {
       const filename = row.scope === "brain" ? row.document_key : row.document_key.replace(/#[^#]*$/, "");
       if (row.scope === "brain" && options.visibleFiles && !options.visibleFiles.has(filename)) continue;
       const cacheKey = `${row.scope}:${row.document_key}`;
-      if (!contents.has(cacheKey)) {
-        contents.set(cacheKey, await this.content(brainId, {
-          scope: row.scope, key: row.document_key, artifactId: row.source_artifact_id, sha: row.document_sha256,
-        }));
-      }
       const content = contents.get(cacheKey);
       if (content == null || row.char_end > content.length) continue;
       const text = content.slice(row.char_start, row.char_end).trim();
@@ -318,10 +359,15 @@ export class PgSemanticIndex {
       this.queryCache.set(key, cached);
       return cached;
     }
-    const { vectors } = await this.provider.embed([key], { timeoutMs: this.config.queryTimeoutMs });
-    this.queryCache.set(key, vectors[0]);
-    if (this.queryCache.size > QUERY_CACHE_SIZE) this.queryCache.delete(this.queryCache.keys().next().value!);
-    return vectors[0];
+    const pending = this.queryPending.get(key);
+    if (pending) return pending;
+    const request = this.provider.embed([key], { timeoutMs: this.config.queryTimeoutMs }).then(({ vectors }) => {
+      this.queryCache.set(key, vectors[0]);
+      if (this.queryCache.size > QUERY_CACHE_SIZE) this.queryCache.delete(this.queryCache.keys().next().value!);
+      return vectors[0];
+    }).finally(() => this.queryPending.delete(key));
+    this.queryPending.set(key, request);
+    return request;
   }
 
   async status(brainId: string): Promise<SemanticStatus> {

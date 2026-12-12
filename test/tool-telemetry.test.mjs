@@ -59,7 +59,13 @@ test("tool telemetry targets avoid recording payload content", () => {
 // acquisition rather than `pool.query`, so a fake whose query bypasses connect
 // would no longer model the real code path.
 function fakePool(handler = async () => ({ rowCount: 2, rows: [{ id: 1 }, { id: 2 }] })) {
-  const client = { async query(sql, values) { return handler(sql, values); } };
+  const client = { query(sql, values, callback) {
+    if (typeof values === "function") { callback = values; values = undefined; }
+    const result = Promise.resolve().then(() => handler(sql, values));
+    if (!callback) return result;
+    result.then(value => callback(null, value), error => callback(error));
+    return undefined;
+  } };
   return {
     connect(callback) {
       if (typeof callback === "function") {
@@ -72,7 +78,7 @@ function fakePool(handler = async () => ({ rowCount: 2, rows: [{ id: 1 }, { id: 
       return new Promise((resolve, reject) => {
         this.connect((error, connected) => {
           if (error) return reject(error);
-          connected.query(sql, values).then(resolve, reject);
+          connected.query(sql, values, (error, result) => error ? reject(error) : resolve(result));
         });
       });
     },
@@ -99,6 +105,40 @@ test("postgres operation telemetry records sanitized DB spans", async () => {
   assert.doesNotMatch(JSON.stringify(summary), /private search term|select content/);
 });
 
+test("callback queries measure completion and asynchronous failure, not submission", async () => {
+  const pg = (await import("pg")).default;
+  const { EventEmitter } = await import("node:events");
+  // Use the real Pool.query path; the old fake only exercised promise queries.
+  class Client extends EventEmitter {
+    _queryable = true;
+    connect(callback) { setImmediate(() => callback(null)); }
+    query(sql, values, callback) {
+      if (typeof values === "function") callback = values;
+      setTimeout(() => callback(sql.includes("fail") ? new Error("fixture failure") : null,
+        { rowCount: 7, rows: [] }), 25);
+      return undefined;
+    }
+    end() { this.emit("end"); }
+  }
+  const pool = instrumentPostgresPool(new pg.Pool({ Client, max: 1 }), "brain_runtime");
+  try {
+    for (const fail of [false, true]) {
+      const context = createOperationTelemetryContext();
+      const run = runWithOperationTelemetry(context, () => pool.query(
+        `select ${fail ? "fail" : "success"} from brain.brain_files where content=$1`, ["private input"]));
+      if (fail) await assert.rejects(run, /fixture failure/);
+      else assert.equal((await run).rowCount, 7);
+      const summary = summarizeOperationTelemetry(context);
+      const query = summary.db.spans.find(span => span.kind === "query");
+      assert.ok(query.durationMs >= 20, `completed query took ${query.durationMs}ms`);
+      assert.equal(query.ok, !fail);
+      assert.equal(query.rowCount, fail ? null : 7);
+      assert.equal(summary.db.failedCount, fail ? 1 : 0);
+      assert.doesNotMatch(JSON.stringify(summary), /private input|select success|select fail/);
+    }
+  } finally { await pool.end(); }
+});
+
 test("postgres pool instrumentation preserves callback-style connect", async () => {
   const pool = instrumentPostgresPool(
     fakePool(async () => ({ rowCount: 1, rows: [{ id: 1 }] })),
@@ -116,6 +156,23 @@ test("postgres pool instrumentation preserves callback-style connect", async () 
     summary.db.spans.find((span) => span.kind === "query").target,
     "brain.brain_files"
   );
+});
+
+test("queued callback acquisition stays attributed to its original operation", async () => {
+  let acquire;
+  const client = { query(sql, callback) { callback(null, { rowCount: 3 }); } };
+  const pool = instrumentPostgresPool({ connect(callback) { acquire = () => callback(null, client); } });
+  const first = createOperationTelemetryContext(), other = createOperationTelemetryContext();
+  const work = runWithOperationTelemetry(first, () => new Promise((resolve, reject) => {
+    pool.connect((error, connected) => {
+      if (error) return reject(error);
+      connected.query("select 1 from brain.brain_files", (error, result) => error ? reject(error) : resolve(result));
+    });
+  }));
+  await runWithOperationTelemetry(other, async () => acquire());
+  await work;
+  assert.equal(summarizeOperationTelemetry(first).db.rowCount, 3);
+  assert.equal(summarizeOperationTelemetry(other).db.queryCount, 0);
 });
 
 test("auth telemetry reason codes are sanitized", () => {
