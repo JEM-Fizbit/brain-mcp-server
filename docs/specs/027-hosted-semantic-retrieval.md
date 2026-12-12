@@ -160,7 +160,7 @@ evidence; re-check it when the eval set grows.
 
 ## Search latency repair — 12 December 2026
 
-The v1.19.1 candidate removes serial waits without changing retrieval quality:
+The v1.19.1 release removes serial waits without changing retrieval quality:
 keyword and semantic retrieval overlap, candidate documents hydrate in batches,
 and simultaneous identical queries share one embedding request. The embedding
 provider, model, dimensions, scopes, candidate counts, full passage text, hash
@@ -195,6 +195,23 @@ Verification: the full Node 26 suite passed (706 passes, 16 optional skips), and
 the semantic pgvector lifecycle test separately passed on a disposable local
 Postgres 17 fixture, including edits, deletions, excluded sources and layout
 cutover. No production schema, data, secret or service-size change is needed.
+
+**Live receipt:** JEM's guarded release completed at **00:48:44 UTC on
+12 December**, annotated tag `v1.19.1`, source `8e574f3`. Public health reports
+v1.19.1. Twelve authenticated MCP searches across Brain, sources and combined
+scopes succeeded with semantic results available; every repeat returned the
+same text and ordering. The six uncached searches measured **351 ms median /
+677 ms maximum**; their six cached repeats measured **114 ms median / 242 ms
+maximum**. All twelve telemetry rows are metadata version 5 with nonzero
+completed-query row counts. Both Brains' sync checks passed with zero conflicts;
+ERS still reports v1.16.4 and was not deployed.
+
+The Monitor retains its preceding 240-operation latency history and its
+one-hour authentication-failure window. At the 00:50 fresh check it still
+reported historical slow reads and the earlier, now-inactive token failures.
+The new release does not delete observations, raise thresholds or fabricate
+fast traffic to make that history green. The live search measurements above
+verify the repair; the badge is not a release-specific latency measurement.
 
 ## Rollout
 

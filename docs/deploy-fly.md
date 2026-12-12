@@ -1,5 +1,23 @@
 # Fly Deployment
 
+## JEM search latency repair — v1.19.1, 12 December 2026
+
+JEM's guarded `v1.19.1` release (`8e574f3`) completed at **00:48:44 UTC**.
+It overlaps keyword/semantic retrieval, batches current-document hydration and
+coalesces identical in-flight query embeddings. Model, dimensions, candidate
+counts, passage text, freshness checks and ranking are unchanged. The Node 26
+gate passed (706 passes, 16 optional skips); a separate disposable pgvector
+lifecycle test passed, and 84 full-result comparisons were identical.
+
+In the same-machine 12-query comparison, uncached-search p95 fell from
+1,421 ms to 624 ms. Twelve authenticated searches after deployment succeeded;
+the six uncached calls measured 351 ms median / 677 ms maximum, and repeat
+results matched exactly. Metadata v5 now measures callback SQL at completion
+instead of submission. Public health reports v1.19.1; both owner sync checks
+pass with zero conflicts. ERS remains v1.16.4. No schema, credential, service
+size or alarm-threshold change. The Monitor retains pre-release observations.
+[Full method, quality checks and limits](specs/027-hosted-semantic-retrieval.md#search-latency-repair--12-december-2026).
+
 ## Node 26 LTS runtime — v1.19.0, 6 December 2026
 
 `jem-brain-mcp` runs [annotated v1.19.0](https://github.com/JEM-Fizbit/brain-mcp-server/tree/v1.19.0)
