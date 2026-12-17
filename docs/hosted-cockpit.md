@@ -190,6 +190,22 @@ view for live diagnostics.
 
 Tests use isolated anonymous/expired-token/mixed/unknown-reason, escalation, cooldown, clearing, retry, concurrency and owner-isolation fixtures, plus desktop/mobile UI. Never generate anonymous production probes just to test alerts. Deployment and live observation receipts are separate from fixture evidence.
 
+### Codex Desktop authentication closeout — 17 December 2026
+
+Codex Desktop catalog refreshes across open sessions generated tokenless MCP
+requests while its configured OAuth credential store lacked the entries. The
+same bundled client authenticated when tested with the existing direct Keychain
+grants in a separate process. Reauthenticating JEM in Desktop restored a fresh
+native `brain_sync_status` call, independently confirmed by the hosted tool
+receipt. Both deployments passed authenticated reads and their Doctor checks at
+closeout, with zero open sync conflicts. The remaining tokenless requests were
+below the warning threshold. [Codex connector recovery](protocols/OPENAI_MCP_CONNECTOR_RECOVERY.md) · [Related upstream report](https://github.com/openai/codex/issues/63552)
+
+Codex MCP configuration on the Mac applies across accounts using that host. If
+personal and work startup need separate MCP lists, verify a work-scoped route
+before disabling a shared registration. The fix required no Brain server release
+or adjustment to Monitor alert thresholds.
+
 **Status:** active operator guide
 **Last updated:** 2026-09-13
 
