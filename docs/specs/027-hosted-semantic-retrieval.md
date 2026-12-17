@@ -213,6 +213,8 @@ The new release does not delete observations, raise thresholds or fabricate
 fast traffic to make that history green. The live search measurements above
 verify the repair; the badge is not a release-specific latency measurement.
 
+Session closeout: [savepoint](../savepoints/2026-12-05-hosted-semantic-retrieval.md).
+
 ## Rollout
 
 1. Merge the code. The production migration (`create extension vector`, the new
