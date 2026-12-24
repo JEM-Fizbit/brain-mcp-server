@@ -9,6 +9,7 @@ dist/
 .env.local.*
 !.env.local.example
 .brain-sync/
+/runs/
 tmp/
 *.tsbuildinfo
 .claude/worktrees/

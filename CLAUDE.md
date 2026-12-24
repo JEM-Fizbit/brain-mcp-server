@@ -8,6 +8,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
      Do NOT repeat global rules here (git config, security, commit protocol, MCP globals).
      Only include project-specific context. -->
 
+## Orchestration
+
+For the knowledge architecture work, follow [project role settings](docs/ORCHESTRATOR.md) and the `orchestrator-handover` skill. Check both roles on every turn. Only the confirmed parent starts delivery sessions or updates shared records for this work. The independent companion owns findings and stays outside delivery and cleanup. Keep all operational records private.
+
 ## Project Context
 
 brain-mcp-server is a generic, open-source MCP server (TypeScript) that serves Markdown-based AI Brain files to any MCP-compatible client over stdio (local subprocess) or HTTP (hosted, multi-tenant).

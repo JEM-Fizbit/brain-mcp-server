@@ -4,6 +4,10 @@ This file provides project-specific guidance for Codex and other agentic coding 
 
 Keep this file aligned with `CLAUDE.md`. Global/user-level operating rules live outside this repo; do not duplicate them here unless they are project-specific.
 
+## Orchestration
+
+For the knowledge architecture work, follow [project role settings](docs/ORCHESTRATOR.md) and the `orchestrator-handover` skill. Check both roles on every turn. Only the confirmed parent starts delivery sessions or updates shared records for this work. The independent companion owns findings and stays outside delivery and cleanup. Keep all operational records private.
+
 ## Project Context
 
 `brain-mcp-server` is the MCP server for Markdown-based AI Brain systems. It supports:
