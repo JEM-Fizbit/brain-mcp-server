@@ -16,7 +16,14 @@ type Claim = { id: string; file: string; line: number; uses: string[] };
 type Page = { name: string; content: string; revision: string | null };
 
 // Only explicit links. Do not guess dependency or authority from nearby text.
-export function traceClaims(pages: Page[], changed: string[]) {
+function historical(name: string) {
+  return /^(?:archive\/)|(?:^|\/)(?:log|journal)(?:-\d{4}-\d{2})?\.md$/i.test(name);
+}
+
+export function traceClaims(input: Page[], changed: string[], skipped: string[] = []) {
+  const pages = input.filter(page => !historical(page.name));
+  const excluded_history = [...new Set([...skipped, ...input.filter(page => historical(page.name)).map(page => page.name)])];
+  if (!pages.length) return { error: "Select at least one current file. Historical records are excluded.", excluded_history };
   const claims = new Map<string, Claim>();
   const malformed: string[] = [];
   for (const page of pages) {
@@ -36,7 +43,7 @@ export function traceClaims(pages: Page[], changed: string[]) {
       if (claims.size > 500 || uses.length > 30) throw Error("Narrow the trace.");
     }
   }
-  if (malformed.length) return { error: "Ambiguous, duplicate or malformed claim markers", locations: malformed.slice(0, 20) };
+  if (malformed.length) return { error: "Ambiguous, duplicate or malformed claim markers", locations: malformed.slice(0, 20), excluded_history };
   const affected = new Set(changed);
   const rows = [...claims.values()];
   for (const id of affected) {
@@ -44,6 +51,7 @@ export function traceClaims(pages: Page[], changed: string[]) {
   }
   const missing = [...new Set([...changed, ...rows.flatMap(row => row.uses)])].filter(id => !claims.has(id));
   return {
+    excluded_history,
     checked: pages.map(({ name, revision }) => ({ name, revision })),
     unresolved_ids: missing,
     review: rows.filter(row => affected.has(row.id)),
@@ -53,21 +61,27 @@ export function traceClaims(pages: Page[], changed: string[]) {
 
 export function registerClaimTools(server: McpServer) {
   server.tool("brain_trace_claims",
-    "Read only. After comparing an original with its replacement or withdrawal, supply changed claim IDs and selected Brain Markdown filenames. Follows [claim:id] and repeated [uses:id] on the same line, including across files. IDs are lowercase letters, digits, dots, hyphens or underscores starting with a letter or digit. Returns review locations, not verdicts.",
+    "Read only. After comparing an original with its replacement or withdrawal, supply changed claim IDs and selected Brain Markdown filenames. Follows [claim:id] and repeated [uses:id] on the same line, including across files. IDs are lowercase letters, digits, dots, hyphens or underscores starting with a letter or digit. LOG, JOURNAL and archive files are reported in excluded_history and never traced. Select at least one current file. Returns review locations.",
     request.shape, { readOnlyHint: true, openWorldHint: false },
     async ({ brain_id, filenames, changed }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
         const pages: Page[] = [];
+        const skipped: string[] = [];
         let size = 0;
         for (const name of new Set(filenames)) {
           assertBrainVaultPath(name);
+          // Exclude before retrieval. Receipts quote both removed and added markers.
+          if (historical(name)) {
+            skipped.push(name);
+            continue;
+          }
           const snapshot = await activeBrainStore().readFileSnapshot(ctx.brainId, name);
           size += Buffer.byteLength(snapshot.content);
           if (size > 2 * 1024 * 1024) throw Error("Narrow the trace.");
           pages.push({ name, revision: snapshot.revisionId, content: snapshot.content });
         }
-        const result = traceClaims(pages, changed);
+        const result = traceClaims(pages, changed, skipped);
         const text = JSON.stringify(result);
         if (text.length > 50000) throw Error("Narrow the trace.");
         return { content: [{ type: "text", text }], isError: "error" in result };

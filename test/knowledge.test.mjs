@@ -44,3 +44,17 @@ test("a reverse-ordered chain returns every dependent exactly once", () => {
     assert.deepEqual(traceClaims(order, ["a"]).review.map(row => row.id).sort(), ["a","b","c"]);
   }
 });
+
+test("receipts neither duplicate a current ID nor resurrect a removed claim", () => {
+  const page = (name, content) => ({ name, content, revision:null });
+  const now = page("working/plan.md","Decision<!-- [claim:vote] -->");
+  const old = ["LOG.md","journal.md","Archive/decisions.md","archive/LOG-2020-01.md","notes/Log.md","JOURNAL-2025-03.md"]
+    .map(name => page(name, "Before: [claim:vote]\nAfter: [claim:stale] [uses:vote]\n[claim:broken"));
+  const result = traceClaims([...old,now],["vote","stale"]);
+  assert.deepEqual(result.review.map(r=>r.id),["vote"]);
+  assert.deepEqual(result.unresolved_ids,["stale"]);
+  assert.deepEqual(result.excluded_history,old.map(row=>row.name));
+  assert.equal(result.checked.length,1);
+  assert.ok(traceClaims(old,["vote"]).error);
+  assert.equal(traceClaims([page("catalog.md","[claim:a]")],["a"]).review.length,1);
+});

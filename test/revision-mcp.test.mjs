@@ -1074,3 +1074,15 @@ test("claim review crosses explicit file links, surfaces missing evidence and ne
   assert.equal((await trace(["minutes.md","absent.md"])).isError,true);
   assert.equal((await trace(["sources/private.md"])).isError,true);
 });
+
+test("live claim path filters history before reading it and reports the selection", async () => {
+  const h = await setupHarness("trace-history");
+  const trace = filenames => callRawTool(h,"brain_trace_claims",{filenames,changed:["absent"]});
+  const history = ["LOG.md","JOURNAL.md","archive/missing.md","Log.md"];
+  const mixed = JSON.parse((await trace([...history,"NOW.md"])).content[0].text);
+  assert.deepEqual(mixed.checked.map(c=>c.name),["NOW.md"]);
+  assert.deepEqual(mixed.excluded_history,history);
+  assert.deepEqual(mixed.unresolved_ids,["absent"]);
+  assert.equal((await trace(history)).isError,true);
+  assert.equal((await trace([...history,"inaccessible.md"])).isError,true);
+});

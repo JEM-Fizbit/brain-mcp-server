@@ -238,3 +238,12 @@ test("Brain Library local opening requires both the runtime flag and page nonce"
     await close(server);
   }
 });
+
+test("claim annotations leave visible prose, hard breaks, links and tables unchanged", () => {
+  const mark = "<!-- [claim:review] [uses:rule] -->";
+  const annotated = "A **decision**"+mark+"  \nNext [[page]]\n\n| x | y |\n|---|---|\n| 1 | 2"+mark+" |";
+  const render = s => renderMarkdown(s,"brain/plan.md");
+  assert.equal(render(annotated),render(annotated.replaceAll(mark,"")));
+  assert.match(render("<script>1</script>"),/&lt;script&gt;/);
+  assert.match(render("<!-- [claim:bad id] -->"),/bad id/);
+});

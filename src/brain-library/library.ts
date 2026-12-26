@@ -174,5 +174,9 @@ export function renderMarkdown(markdown: string, repoPath: string): string {
     /<!--\s*brain\.source-reference\/v1[\s\S]*?-->/g,
     ""
   );
-  return renderer.render(wikiLinks(withoutMachineManifest));
+  // Only hide the reserved, single-line claim annotation. Raw HTML stays disabled.
+  const prose = withoutMachineManifest.replace(
+    /<!-- \[claim:[a-z0-9][a-z0-9._-]{0,79}\](?: \[uses:[a-z0-9][a-z0-9._-]{0,79}\]){0,30} -->/g, ""
+  );
+  return renderer.render(wikiLinks(prose));
 }

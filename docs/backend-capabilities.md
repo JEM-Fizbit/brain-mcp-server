@@ -218,3 +218,17 @@ the unchanged file. Inspect the original directly on timeout, oversized output,
 busy extractor, unsupported encoding or any uncertainty. Only reviewed Markdown
 belongs in the companion. Previewing grants no authority to ingest, publish,
 follow links or change existing knowledge.
+
+### Historical receipts and current claims · v1.20.1
+
+Claim tracing skips LOG.md, JOURNAL.md, their monthly rotations and the
+archive/ tree before reading them. The response lists these in
+`excluded_history`. A history-only request is an error. Receipts and journal
+entries may quote outdated markers. Keep the originals for audit. Explicitly
+selected working files remain available for comparisons.
+
+Use a same-line comment such as `<!-- [claim:booking] [uses:minimum] -->`
+before trailing spaces or the last table separator. Keep IDs stable across
+revisions. The Library hides these comments without enabling raw HTML.
+Plain text clients may show them. The caller still supplies the affected IDs
+and relevant current files. Missing links require a separate subject check.
