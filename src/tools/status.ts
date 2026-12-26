@@ -1,3 +1,4 @@
+import { searchAdvice } from "../services/verification.js";
 import { withSemanticRecall } from "../semantic/hybrid.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SearchSchema, ListSourcesSchema, ListFilesSchema } from "../schemas/tools.js";
@@ -109,7 +110,7 @@ export function registerStatusTools(server: McpServer): void {
   );
 }
 
-function formatSearchResults(
+export function formatSearchResults(
   results: SearchResult[],
   query: string,
   scope: "brain" | "sources" | "all",
@@ -117,7 +118,7 @@ function formatSearchResults(
 ): string {
   const scopeLabel =
     scope === "brain" ? "Brain" : scope === "sources" ? "sources" : "Brain + sources";
-  if (results.length === 0) return `No matches found for "${query}" in ${scopeLabel}`;
+  if (results.length === 0) return `No matches found for "${query}" in ${scopeLabel}\n${searchAdvice(0, false, false)}`;
 
   const lines: string[] = [];
   let chars = 0;
@@ -128,7 +129,6 @@ function formatSearchResults(
     const shown = raw.length > SEARCH_LINE_CHAR_LIMIT
       ? `${raw.slice(0, SEARCH_LINE_CHAR_LIMIT)}…`
       : raw;
-    if (shown.length < raw.length) trimmedLines += 1;
     const location = result.lineNumber > 0
       ? `${result.filename}:${result.lineNumber}`
       : result.filename;
@@ -137,6 +137,7 @@ function formatSearchResults(
       stoppedByBudget = true;
       break;
     }
+    if (raw.length > SEARCH_LINE_CHAR_LIMIT) trimmedLines += 1;
     lines.push(entry);
     chars += entry.length + 1;
   }
@@ -148,7 +149,7 @@ function formatSearchResults(
     );
   } else if (results.length >= cap) {
     notes.push(
-      `Results truncated at ${cap} matches — raise max_results (ceiling ${MAX_SEARCH_RESULTS_CEILING}) or narrow your query.`
+      `Result limit reached (${cap} matches) — raise max_results (ceiling ${MAX_SEARCH_RESULTS_CEILING}) or narrow your query.`
     );
   }
   if (trimmedLines > 0) {
@@ -156,6 +157,8 @@ function formatSearchResults(
       `${trimmedLines} line${trimmedLines === 1 ? "" : "s"} trimmed at ${SEARCH_LINE_CHAR_LIMIT} chars.`
     );
   }
+  const advice = searchAdvice(results.length, trimmedLines > 0, stoppedByBudget || results.length >= cap);
+  if (advice) notes.push(advice);
   return [
     `Found ${lines.length} ranked matches for "${query}" in ${scopeLabel}:`,
     "",

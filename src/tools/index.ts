@@ -1,3 +1,4 @@
+import { registerClaimTools } from "./claims.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerContextTools } from "./context.js";
 import { registerUpdateTools } from "./update.js";
@@ -17,6 +18,7 @@ export function registerAllTools(server: McpServer): void {
   registerSemanticTools(server);
   registerSyncTools(server);
   registerContextTools(server);
+  registerClaimTools(server);
   registerUpdateTools(server);
   registerStatusTools(server);
   registerLogTools(server);

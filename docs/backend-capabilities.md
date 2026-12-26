@@ -164,3 +164,57 @@ brain_resolve_conflict({brain_id, conflict_id, content, expected_revision: "<rev
 The server compares the supplied revision with the current head, then enforces the same base in its transaction. If another writer wins, it refuses without replacing that content or closing the reviewed conflict. Read again and reconsider the proposed content. Fetching a new token and replaying an old replacement automatically defeats the review boundary and is prohibited. Append and exact-text patch retain their own execution checks.
 
 On a filesystem endpoint the read token is a content hash. Local replacement retains the displaced inode, so an editor's late save remains recoverable even after an installation succeeds. The sync agent surfaces retained late writes as conflicts and doctor warnings; see [conflict resolution](conflict-resolution.md).
+
+## Checking answers and tracing corrections · v1.20.0
+
+The context response gives the session a selective verification rule. A clear
+answer from the right source needs no extra query. When a result is clipped,
+read the passage. For consequential claims check conditions and later changes.
+The server never automatically sends a follow-up to an embedding provider.
+Turn a recurring failure into a fictional regression with expected evidence,
+abstention or destination. Keep private questions and excerpts out of fixtures.
+
+During an authorised revision, use a short, unique lowercase ID for an important
+claim. Put markers on the same line as the statement. Repeat the dependency
+marker for each prerequisite. Keep the evidence link, version, precise passage,
+independent origin and limitations in the prose.
+
+    Decision [claim:room-vote] Board authorised 23 seats for May only (signed minutes v1, §2, conditional on inspection).
+    Inference [claim:minimum] [uses:room-vote] A minimum of 20 could be met if inspection passes.
+    Inference [claim:booking] [uses:minimum] Provisional booking remains feasible.
+
+If revised minutes allow 17 seats, compare the controlling passages and pass
+`changed: ["room-vote"]` to `brain_trace_claims` with `filenames` listing the
+relevant Brain Markdown files. It returns the three review locations and file
+revisions. It follows explicit links through cycles once. Any line containing
+these markers, including in examples or code, is reserved for trace records.
+Use one definition per ID. A missing referenced ID is reported separately.
+
+The reader selects up to 20 files (2 MiB total), 50 starting IDs and up to 500
+records with 30 references per record. Narrow oversized results. Check revisions
+again before editing. This is a scoped read. Unmarked facts and omitted files
+are invisible. Search the subject separately. A copy does not add independent
+support. A withdrawal cannot imply approval. Resolve disputed decisions with
+their owner. The tool makes no writes or automatic truth judgments.
+
+## Selected HTML · v1.20.0
+
+Use the normal authorised source preparation, review and apply sequence.
+For an inline UTF-8 .html original up to 256 KiB, supply the exact text, URL
+and observation time in the original's manifest as applicable. Record redirects
+and the final URL in the provenance note. Verified preparation can return a
+disposable Defuddle preview. The extractor has no network permission and
+does not run page scripts. Scripts in original tables remain untrusted text.
+Treat metadata as tentative. Check dates, attribution, qualifications and
+corrections against the original. Check every material table against the
+original header assignments, including IDs, spans and footnotes.
+
+For a larger selected page up to 1 MiB, after building, run
+`node scripts/preview-html.mjs < selected.html` privately. It emits JSON on
+stdout. Compare original_sha256 with the original you upload. Keep the page URL
+in the manifest, as the standalone preview uses a placeholder origin. Do not
+rely on relative links in that preview. Use the existing scoped upload route for
+the unchanged file. Inspect the original directly on timeout, oversized output,
+busy extractor, unsupported encoding or any uncertainty. Only reviewed Markdown
+belongs in the companion. Previewing grants no authority to ingest, publish,
+follow links or change existing knowledge.

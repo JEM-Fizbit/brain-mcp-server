@@ -1,3 +1,4 @@
+import { verificationGuide } from "../services/verification.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { LoadContextSchema, ReadFileSchema } from "../schemas/tools.js";
 import {
@@ -15,7 +16,7 @@ export function registerContextTools(server: McpServer): void {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
         const result = await loadContextWithObservations(ctx.brainId, ctx.brain);
-        return { content: [{ type: "text", text: result.text }], structuredContent: {
+        return { content: [{ type: "text", text: result.text + "\n\n" + verificationGuide }], structuredContent: {
           observations: result.observations, capability_discovery: result.capability_discovery,
         } };
       } catch (error) {

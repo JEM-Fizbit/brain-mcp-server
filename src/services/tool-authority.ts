@@ -6,6 +6,7 @@ export const TOOL_MINIMUM_ROLES = {
   brain_describe: "reader",
   brain_load_context: "reader",
   brain_read_file: "reader",
+  brain_trace_claims: "reader",
   brain_list_files: "reader",
   brain_list_sources: "reader",
   brain_search: "reader",

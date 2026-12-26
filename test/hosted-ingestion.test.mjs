@@ -135,3 +135,24 @@ test('session ingestion completes directly for both isolated Brains, retains pol
   await pool.end();await admin.end();await fs.rm(root,{recursive:true,force:true});
  }
 });
+
+test("verified inline HTML returns a disposable preview and retains exact table bytes", async () => {
+  const ctx = context("demo");
+  const raw = '<table><tr><th id="a">Budget</th><th id="b">Seats</th></tr><tr><td headers="b">23</td></tr></table>';
+  const html = '<html><body><article><p>Approved only after review by the committee.</p>'+raw+'</article></body></html>';
+  const bytes = Buffer.from(html);
+  const m = manifest("demo",bytes,"html");
+  const job = {id:randomUUID(),stage:"reserved",manifest:m,content_sha256:sha256(bytes)};
+  let received;
+  const service = new HostedIngestion(ctx,{
+    reserve:async()=>job,
+    advance:async(id,adapter,original)=>{received=original; return {...job,original:{verified:true},stage:"review"};}
+  },{});
+  const result = await service.prepare(m,evidence("demo"),html);
+  assert.deepEqual(received, bytes);
+  assert.match(result.html_preview.markdown,/only after review/);
+  assert.equal(result.html_preview.original_tables[0].html,raw);
+  assert.equal(result.html_preview.original_sha256,sha256(bytes));
+  assert.equal(result.review_digest,undefined);
+  await assert.rejects(service.prepare(m,evidence("demo"),html+"!"),/source_changed/);
+});

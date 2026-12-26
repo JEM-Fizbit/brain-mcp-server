@@ -1,3 +1,4 @@
+import { previewHtml } from "./html-preview.js";
 import pg from 'pg';
 import { z } from 'zod';
 import { IngestionJobs, type IngestionJob } from './jobs.js';
@@ -79,8 +80,17 @@ export class HostedIngestion {
       if(bytes.length!==manifest.artifacts[0].byteSize||sha256(bytes)!==manifest.artifacts[0].contentSha256)throw new IngestionError('source_changed');
     }
     const job=await this.jobs.reserve(manifest);
-    if(job.stage==='complete'||job.original?.verified)return this.status(job);
-    if(bytes){const ready=await this.jobs.advance(job.id,this.adapter,bytes);return this.status(ready);}
+    if(job.stage==='complete')return this.status(job);
+    if(bytes){
+      const ready=job.original?.verified ? job : await this.jobs.advance(job.id,this.adapter,bytes);
+      const status=this.status(ready);
+      const artifact=manifest.artifacts[0];
+      if(status.original_verified && status.original_sha256===sha256(bytes) && /\.html$/i.test(artifact.relativePath!)){
+        return {...status,html_preview:await previewHtml(originalText!,artifact.webUrl)};
+      }
+      return status;
+    }
+    if(job.original?.verified)return this.status(job);
     // A renewed grant is always for this same immutable reserved object.
     return {...this.status(job),upload:{url:await this.adapter.uploadGrant(sourceObjectKey(job)),method:'PUT',headers:{'Content-Type':manifest.artifacts[0].mimeType||'application/octet-stream'},expires_in_seconds:7200,scope:'upload-only; exact original object; no replacement; custody not yet verified'}};
   }

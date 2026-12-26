@@ -398,6 +398,7 @@ test("HTTP MCP reads and loads context from revision store harness", async () =>
   assert.match(context, /Loader table/);
   assert.match(context, /--- FILE: NOW\.md ---/);
   assert.match(context, /Hosted now/);
+  assert.match(context, /controlling passage[\s\S]*withdrawal[\s\S]*fictional regression/);
 });
 
 test("HTTP MCP denies cross-tenant reads and writes for a Brain-scoped principal", async () => {
@@ -1056,4 +1057,20 @@ test("ingestion preflight uses the same deployment policy as describe without bl
   assert.doesNotMatch(p.structuredContent.instructions,/Get human approval/);
   assert.match(p.structuredContent.instructions,/no new human approval/);
  }finally{if(prior===undefined)delete process.env.BRAIN_WRITE_POLICY_CONFIG;else process.env.BRAIN_WRITE_POLICY_CONFIG=prior;}
+});
+
+test("claim review crosses explicit file links, surfaces missing evidence and never rewrites", async () => {
+  const h = await setupHarness("trace");
+  const store = new FileRevisionStore(h.storeFile);
+  for (const [filename, content] of [
+    ["minutes.md", "Decision [claim:vote] 23 seats. Signed minutes v1 §2.\n[claim:venue] Room 2."],
+    ["plan.md", "Minimum met [claim:threshold] [uses:vote]\nBook [claim:book] [uses:threshold] [uses:budget]"]
+  ]) await store.proposeRevision({brainId:"ai-brain-jem",filename,content,baseRevisionId:null,origin:"hosted_mcp"});
+  const trace = filenames => callRawTool(h, "brain_trace_claims", {filenames,changed:["vote"]});
+  const result = JSON.parse((await trace(["plan.md","minutes.md"])).content[0].text);
+  assert.deepEqual(result.review.map(row => row.id).sort(),["book","threshold","vote"]);
+  assert.deepEqual(result.unresolved_ids, ["budget"]);
+  assert.match(await callTool(h, "brain_read_file", { filename:"minutes.md" }), /23 seats/);
+  assert.equal((await trace(["minutes.md","absent.md"])).isError,true);
+  assert.equal((await trace(["sources/private.md"])).isError,true);
 });
