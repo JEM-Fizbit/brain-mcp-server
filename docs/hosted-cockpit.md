@@ -1,5 +1,41 @@
 # Hosted Brain Cockpit
 
+## Optional local maintenance observation
+
+Automatic menu-bar Doctor checks can leave one aggregate file for an authorised
+reviewer who cannot reach loopback. There is no upload client or new schedule.
+By default nothing is written. The operator must select an existing private
+directory and verify its ownership, sharing and reader access separately.
+An owner-only `~/.config/brain-monitor/<brainId>.observation.json` selects
+`enabled` (true), `brainId`, the exact `brainDir`, a canonical `directory`
+under the operator's home and its numeric `inode`. Use a separate empty
+directory outside the vault. Disable by setting enabled to false. Remove the
+reader's access separately if appropriate. Changing the destination inode
+requires deliberate re-enrolment.
+
+The Doctor replaces `maintenance-observation.txt` atomically at most twice
+an hour during normal operation, retrying incomplete inventory after five
+minutes. These intervals limit local hashing and file churn. A reader must
+check owner, timestamps, status, counts and the actual delivery time. Cached
+lint has its own timestamp. A missing, stale or null result cannot clear a
+check. No names of files or people, paths, text, credentials, raw error
+messages, source digests or task identifiers are exported. Sharing a location
+also shares operational information. Keep access private.
+
+The inventory compares tracked Markdown against current hosted revisions
+and local bytes. Source companions outside vault sync are counted separately.
+Format 2 counts only unique working basenames with a single exact second-level
+index heading. A working original must match both its registered local path and
+digest. A format 1 report is refreshed on the next automatic check.
+The source comparison covers active original records with matching local
+paths. Compare mapped record counts with distinct mapped paths to spot duplicates.
+Edited Markdown companions may differ from archived originals.
+Check other records at their owners. Counts do not verify remote object
+bytes, all clients or successful delivery. A partial result never authorises
+repairs or source replacement. The existing Doctor status is independent of
+export delivery. The summary precedes alarm filtering. Observations span
+multiple reads. Check for intervening changes before relying on the result.
+
 ## Connectivity recovery — 11 November 2026
 
 The local sync worker preserves transport codes from nested `AggregateError`

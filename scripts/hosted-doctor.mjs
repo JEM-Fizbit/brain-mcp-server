@@ -1985,6 +1985,20 @@ try {
     timedCheck("pooler_config", checkPoolerConfig),
     timedCheck("semantic_index", checkSemanticIndex),
   ]);
+  // Only automatic menu-bar runs can produce an opted-in local observation.
+  // No new listener, transfer client, or database writes.
+  if (process.env.BRAIN_SYNC_SUPERVISOR === "menubar" &&
+      process.env.BRAIN_DOCTOR_FORCE_DEEP === "0" && doctorPool) {
+    try {
+      const { observe } = await import("./lib/maintenance-observation.mjs");
+      await observe({
+        brainId, brainDir, inboxDir, stateFile, pool: doctorPool, checks,
+        doctorStartedAt: new Date(doctorStartedAt).toISOString(),
+      });
+    } catch {
+      console.error("[hosted-doctor] Local maintenance observation unavailable");
+    }
+  }
 } finally {
   await doctorPool?.end().catch(() => undefined);
 }
