@@ -1,5 +1,8 @@
 # Fly Deployment
 
+Start with [Deploy](#deploy) and [Runtime Smoke Tests](#runtime-smoke-tests).
+JEM tool changes also require [verification in both clients](#jem-tool-verification).
+
 ## JEM search latency repair — v1.19.1, 12 December 2026
 
 JEM's guarded `v1.19.1` release (`8e574f3`) completed at **00:48:44 UTC**.
@@ -603,6 +606,27 @@ deletion, or rename delta. Provenance records both the peeled upstream SHA and
 the overlay SHA, while the OCI revision label identifies the actual overlay
 commit used to build the image. Do not use overlay mode to deploy a source-code
 fork or to bypass a failing release gate.
+
+### JEM tool verification
+
+After [runtime smoke tests](#runtime-smoke-tests), verify every MCP tool change
+in **both designated JEM ChatGPT clients**. Follow the
+[private JEM operator checklist](https://github.com/JEM-Fizbit/ai-brain-jem/blob/main/docs/ref_jem_brain_operator_handover.md#jem-tool-changes).
+This manual step applies to releases and rollbacks that add, remove or rename
+tools or change descriptions, schemas, results, permissions or behaviour.
+The guarded command records deployment only.
+
+For each client, check discovery and run each changed action through its own
+connection with a known result and a negative or boundary case. For removals,
+verify absence and call a surviving action. Match live results to fresh hosted
+tool receipts in separate time windows. A correct answer obtained by other
+means cannot establish that the action worked. Respect existing permissions
+and record gaps privately, including any effects unsafe to test.
+
+Until both clients pass, report **deployed, client verification pending**.
+If a client has stale tools, use the
+[connector recovery procedure](protocols/OPENAI_MCP_CONNECTOR_RECOVERY.md)
+within approved scope and retest.
 
 ### Personal source-reader release (v1.11.3)
 

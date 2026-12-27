@@ -109,6 +109,7 @@ Use the smallest meaningful verification for the change, then broaden when share
 - Type-only or narrow config/doc checks: `npm run build` or focused `node --test ...`.
 - Logic, schema, sync, hosted doctor, or cockpit changes: `npm run test`.
 - Cockpit UI changes: verify the local browser surface on desktop and a narrow/mobile viewport when layout density changes.
+- JEM MCP tool changes require [live verification in both designated clients](docs/deploy-fly.md#jem-tool-verification) after deployment and before sign-off.
 
 ## Supabase Safety
 

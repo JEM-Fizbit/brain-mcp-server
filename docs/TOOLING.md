@@ -95,6 +95,7 @@ Credentials are keyed by Brain, never by folder. The owner-only Brain Monitor co
 - Logic, schema, sync, hosted doctor, or cockpit changes: `npm test`.
 - Cockpit UI/layout changes: `npm run test:cockpit:e2e` after `npx playwright install chromium` has been run for the machine.
 - Hosted-state or deploy work: include `npm run hosted:doctor` or `npm run hosted:test-drive -- --read-only` before mutating commands, then run the relevant post-change smoke from the runbook.
+- For JEM tool changes, finish with [live verification in both clients](deploy-fly.md#jem-tool-verification) before sign-off.
 
 ## Capability and write preconditions
 

@@ -85,6 +85,7 @@ See [direct session ingestion](docs/specs/026-direct-session-source-ingestion.md
 - `git diff --check` — whitespace sanity for docs/metadata-only changes
 - `npm run build` — TypeScript compile (use for type-only changes)
 - `npm test` — build + Node test runner (use for any logic change)
+- JEM MCP tool changes require [live verification in both designated clients](docs/deploy-fly.md#jem-tool-verification) after deployment and before sign-off.
 
 ---
 
