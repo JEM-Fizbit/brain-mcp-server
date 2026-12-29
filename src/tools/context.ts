@@ -16,9 +16,16 @@ export function registerContextTools(server: McpServer): void {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
         const result = await loadContextWithObservations(ctx.brainId, ctx.brain);
-        return { content: [{ type: "text", text: result.text + "\n\n" + verificationGuide }], structuredContent: {
-          observations: result.observations, capability_discovery: result.capability_discovery,
-        } };
+        // Some MCP clients read only structuredContent, others only the text block.
+        const bootstrap = result.text + "\n\n" + verificationGuide;
+        return {
+          content: [{ type: "text", text: bootstrap }],
+          structuredContent: {
+            bootstrap,
+            observations: result.observations,
+            capability_discovery: result.capability_discovery,
+          },
+        };
       } catch (error) {
         return {
           content: [{ type: "text", text: String(error) }],
