@@ -36,6 +36,33 @@ repairs or source replacement. The existing Doctor status is independent of
 export delivery. The summary precedes alarm filtering. Observations span
 multiple reads. Check for intervening changes before relying on the result.
 
+### Optional source comparison
+
+An enrolled profile can also set `sourceBaselineSha256` to the SHA-256 of a
+reviewed, owner-only `<brainId>.source-baseline.json` beside its observation
+configuration. Never put the baseline in the report directory. Its keys are
+SHA-256 values of UTF-8 paths relative to the project, including `sources/`.
+Each value is a pair containing a role and a SHA-256 of file bytes. The role
+`mapped` means an active local original. Other roles describe local exceptions.
+Only the operator can approve a new baseline. Removing the setting stops this
+comparison. Existing profiles without the setting retain their original report.
+
+The format 2 report adds `sourceComparison` version 1 for this opt-in only.
+It compares two independent scans of non-hidden files. The 32-character
+baseline ID is the first 32 hex digits of SHA-256 over the UTF-8 string
+`source-comparison-v1:` followed by the lowercase baseline pin.
+No paths, individual hashes or exception descriptions leave the device.
+`match` requires stable scans and zero added, removed, changed or remapped
+paths. A rename counts as one removal and one addition. Remapping checks
+active local membership for paths present in both sets. It cannot certify
+remote object custody or registration identity. Check those separately.
+`investigate` reports counts for a stable difference. A missing, invalid or
+inaccessible baseline, unstable scan or failed inventory yields `unobserved`
+and the short retry interval. Neither result authorises a repair.
+Require the expected profile, version and baseline ID, a fresh Doctor report
+and ordered comparison times within the inventory interval. A missing or
+stale comparison cannot clear a required check even if totals match.
+
 ## Connectivity recovery — 11 November 2026
 
 The local sync worker preserves transport codes from nested `AggregateError`

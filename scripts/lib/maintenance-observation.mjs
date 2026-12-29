@@ -9,6 +9,9 @@ import path from "node:path";
 const safeId = /^[a-z0-9][a-z0-9_-]{0,79}$/;
 const name = "maintenance-observation.txt";
 const interval = 30 * 60_000;
+const hexDigest = /^[a-f0-9]{64}$/;
+const sha = (data) => createHash("sha256").update(data).digest("hex");
+const baselineId = (pin) => sha("source-comparison-v1:" + pin).slice(0, 32);
 const stamp = (value) =>
   typeof value === "string" && Number.isFinite(Date.parse(value))
     ? new Date(value).toISOString()
@@ -31,8 +34,12 @@ async function files(root, base = "") {
 async function digest(root, rel) {
   const file = path.join(root, rel);
   if ((await fs.realpath(file)) !== file) throw Error("Unexpected link");
-  const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const handle = await fs.open(
+    file,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
   try {
+    if (!(await handle.stat()).isFile()) throw Error("Unexpected file type");
     const hash = createHash("sha256");
     for await (const chunk of handle.createReadStream({ autoClose: false }))
       hash.update(chunk);
@@ -42,12 +49,105 @@ async function digest(root, rel) {
   }
 }
 
+// A local operator approves the exact baseline bytes. Nothing in the vault,
+// database or synced report may choose the file, change the pin or reset it.
+async function readBaseline({ file, pin }) {
+  if (
+    typeof pin !== "string" ||
+    !hexDigest.test(pin) ||
+    (await fs.realpath(file)) !== file
+  )
+    throw Error("Invalid source baseline");
+  const handle = await fs.open(
+    file,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const stat = await handle.stat();
+    if (
+      !stat.isFile() ||
+      stat.uid !== process.getuid() ||
+      stat.mode & 0o077 ||
+      stat.nlink !== 1 ||
+      stat.size > 16 * 1024 * 1024
+    )
+      throw Error("Unsafe source baseline");
+    const bytes = await handle.readFile();
+    if (sha(bytes) !== pin) throw Error("Changed source baseline");
+    const expected = JSON.parse(bytes);
+    const entries = Object.entries(expected);
+    if (
+      Array.isArray(expected) ||
+      !entries.length ||
+      entries.some(
+        ([key, value]) =>
+          !hexDigest.test(key) ||
+          !Array.isArray(value) ||
+          value.length !== 2 ||
+          typeof value[0] !== "string" ||
+          !/^[a-zA-Z0-9_-]{1,64}$/.test(value[0]) ||
+          typeof value[1] !== "string" ||
+          !hexDigest.test(value[1]),
+      )
+    )
+      throw Error("Invalid source baseline entries");
+    return new Map(entries);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function compareSources(root, candidates, mapped, baseline) {
+  const startedAt = new Date().toISOString();
+  const expected = await readBaseline(baseline);
+  const current = new Map();
+  let added = 0,
+    changed = 0,
+    remapped = 0;
+  for (const file of candidates) {
+    const key = sha(file);
+    const hash = await digest(root, file.slice(8));
+    current.set(key, hash);
+    const entry = expected.get(key);
+    if (!entry) added++;
+    else {
+      if (entry[1] !== hash) changed++;
+      if ((entry[0] === "mapped") !== mapped.has(file)) remapped++;
+    }
+  }
+  // A single walk can straddle a sync. Reject movement, even if totals agree.
+  for (const rel of await files(root)) {
+    const key = sha("sources/" + rel);
+    if (!current.has(key) || current.get(key) !== (await digest(root, rel)))
+      throw Error("Unstable source inventory");
+    current.delete(key);
+  }
+  if (current.size || (await fs.realpath(root)) !== root)
+    throw Error("Unstable source inventory");
+  await readBaseline(baseline);
+  const removed = expected.size - (candidates.size - added);
+  return {
+    version: 1,
+    baselineId: baselineId(baseline.pin),
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    status: added || removed || changed || remapped ? "investigate" : "match",
+    expected: expected.size,
+    observed: candidates.size,
+    added,
+    removed,
+    changed,
+    remapped,
+  };
+}
+
 export async function inventory({
   brainId,
   brainDir,
   stateFile,
   inboxDir,
   pool,
+  comparison,
 }) {
   const state = await fs.readFile(stateFile, "utf8");
   const { files: tracked, pendingDeletions } = JSON.parse(state);
@@ -122,6 +222,15 @@ export async function inventory({
       group.matched++;
   }
   const workingHashes = [];
+  if (comparison) {
+    // A missing baseline must not suppress unrelated health observations.
+    comparison.result = await compareSources(
+      sources,
+      candidates,
+      uniqueMapped,
+      comparison,
+    ).catch(() => ({ version: 1, status: "unobserved" }));
+  }
   for (const f of working) workingHashes.push(await digest(brainDir, f));
   const indexed = working.length
     ? await fs.readFile(path.join(brainDir, "working/INDEX.md"), "utf8")
@@ -210,6 +319,12 @@ export async function observe(options) {
   )
     return;
   const dir = conf.directory;
+  const comparison = Object.hasOwn(conf, "sourceBaselineSha256")
+    ? {
+        file: path.join(path.dirname(opt), brainId + ".source-baseline.json"),
+        pin: conf.sourceBaselineSha256,
+      }
+    : undefined;
   const out = path.join(dir, name);
   const target = await fs.stat(dir);
   if (
@@ -233,11 +348,22 @@ export async function observe(options) {
     if (last.brainId !== brainId || ![1, 2].includes(last.format))
       throw Error("Unexpected report");
     const age = Date.now() - Date.parse(last.at);
+    const previous = last.sourceComparison;
+    const sameProfile = comparison
+      ? previous?.version === 1 &&
+        (previous.status === "unobserved" ||
+          (typeof comparison.pin === "string" &&
+            previous.baselineId === baselineId(comparison.pin)))
+      : previous === undefined;
     if (
+      sameProfile &&
       last.format === 2 &&
       Object.hasOwn(last, "doctorStartedAt") &&
       age >= 0 &&
-      age < (last.inventory ? interval : 5 * 60_000)
+      age <
+        (last.inventory && previous?.status !== "unobserved"
+          ? interval
+          : 5 * 60_000)
     )
       return;
   }
@@ -295,10 +421,15 @@ export async function observe(options) {
     ? check("postgres_summary").details.openConflicts
     : null;
   try {
-    report.inventory = await inventory(options);
+    report.inventory = await inventory({ ...options, comparison });
   } catch {
     report.inventory = null;
   }
+  if (comparison)
+    report.sourceComparison = (report.inventory && comparison.result) || {
+      version: 1,
+      status: "unobserved",
+    };
   report.finished = new Date().toISOString();
   const tmp = path.join(dir, "." + randomUUID() + ".tmp");
   await fs.writeFile(tmp, JSON.stringify(report, null, 2) + "\n", {
