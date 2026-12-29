@@ -393,7 +393,9 @@ test("HTTP MCP reads and loads context from revision store harness", async () =>
   });
   assert.equal(now, "Hosted now\n");
 
-  const context = await callTool(harness, "brain_load_context");
+  const result = await callRawTool(harness, "brain_load_context");
+  const context = result.structuredContent.bootstrap;
+  assert.equal(context, result.content[0].text);
   assert.match(context, /--- FILE: 00_loader\.md ---/);
   assert.match(context, /Loader table/);
   assert.match(context, /--- FILE: NOW\.md ---/);
