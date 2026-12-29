@@ -2,8 +2,8 @@
 
 > Reusable pattern for designing, hosting, securing, and operating a remote Model Context Protocol service. The hosting topology is a decision, not part of MCP: choose a managed public service, an embedded/edge deployment, or a private tunnel from the clients that must reach it.
 
-**Last Updated:** 2026-08-21
-**Version:** 2.0
+**Last Updated:** 2026-12-29
+**Version:** 2.1
 **Status:** Current against MCP specification `2026-07-28`, current OpenAI remote-MCP guidance, and the deployed Brain substrate. Revalidate the protocol revision and every target client's compatibility before implementation.
 
 **Current references:**
@@ -258,6 +258,15 @@ Record reason codes, endpoint, status, safe client label/hash, realm, timing lay
 
 Telemetry without a verdict and action path is only a log. Wire sustained failures into health and alerts. Use conservative stale-client classification, per-severity cooldowns, and an atomic or serialized alert claim so a concurrent burst produces one alert rather than many. Health should evaluate fresh successful work and oldest-due age, not just process liveness.
 
+Classify anonymous rejections apart from failed credentials. A request carrying no token (`missing_bearer`) is evidence of anonymous traffic, not of a broken sign-in:
+
+- keep those events in telemetry and the operator view;
+- below the anonymous threshold, treat them as informational; at it, warn a channel for review and never page a person as though credentials were failing;
+- count every other, unknown or incomplete reason toward the tighter credential thresholds, independently of the anonymous count;
+- use one classifier for both the health check and the alerter.
+
+The reference Brain's defaults over 60 minutes are: credential failures warn at 3 and fail at 10; anonymous requests warn at 10.
+
 ---
 
 ## Verification matrix
@@ -372,22 +381,5 @@ It is **not currently the protocol-version reference**. At audit on 2026-08-21 i
 
 ---
 
-## Version history
-
-| Version | Date | Changes |
-|---|---|---|
-| 2.0 | 2026-08-21 | Rebuilt the protocol around MCP `2026-07-28`: stateless Streamable HTTP, required request metadata/header validation, MRTR/subscriptions, RFC 9207 issuer checks, scope challenges, CIMD-first registration with DCR deprecated but compatibility-gated. Replaced the Cloudflare/LaunchAgent default with a hosting decision tree; added OpenAI Secure MCP Tunnel constraints and Responses API `allowed_tools`/approval guidance; made Fly-hosted Brain the operational substrate reference while explicitly recording its pending SDK/protocol migration; demoted the v0.4.1 inventory and effort estimate to history. |
-| 1.8 | 2026-07-23 | Reframed hosted Brain as a proven owner-isolated deployment pattern. |
-| 1.7 | 2026-07-03 | Added conservative stale-connector classification, telemetry cross-reference, and updated deployed-reference notes. |
-| 1.6 | 2026-06-25 | Added the OpenAI connector-recovery companion. |
-| 1.5 | 2026-06-23 | Added broker callback classes and `unknown_client_id` recovery. |
-| 1.4 | 2026-06-23 | Closed auth telemetry into health and alerts. |
-| 1.3 | 2026-06-23 | Made durable OAuth state the hosted-production default. |
-| 1.2 | 2026-06-10 | Added email-OTP delivery hardening. |
-| 1.1 | 2026-06-10 | Added the embedded/serverless application variant. |
-| 1.0 | 2026-05-15 | Initial extraction from `slack-mcp-server` v0.4.1. |
-
----
-
-**Protocol Version:** 2.0
-**Last Updated:** 2026-08-21
+**Protocol Version:** 2.1
+**Last Updated:** 2026-12-29

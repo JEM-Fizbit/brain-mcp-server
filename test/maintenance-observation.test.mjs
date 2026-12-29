@@ -415,3 +415,83 @@ test("future cache clocks and incompatible prior snapshots cannot imply fresh ch
   await assert.rejects(observe(options));
   assert.equal(await fs.readFile(out, "utf8"), prior);
 });
+
+test("changing enrollment invalidates cached coverage and fails closed without pins", async (t) => {
+  const { options, enroll, file, out } = await sample(t);
+  await enroll();
+  await observe(options);
+  const cfg = JSON.parse(await fs.readFile(file, "utf8"));
+  await fs.writeFile(file, JSON.stringify({ ...cfg, knowledgeScan: {} }));
+  const r = await observe(options);
+  assert.deepEqual(r.knowledge, { version: 1, status: "unobserved" });
+  assert.equal(r.inventory.markdown.matching, 1);
+  assert.ok(!(await fs.readFile(out, "utf8")).includes("private.md"));
+  await enroll();
+  assert.ok(!Object.hasOwn(await observe(options), "knowledge"));
+});
+
+test("automatic observation binds actual parity and companion heads to local scans", async (t) => {
+  const { existsSync } = await import("node:fs");
+  if (
+    !existsSync("/opt/homebrew/bin/gitleaks") ||
+    !existsSync(os.homedir() + "/.config/gitleaks/global.toml")
+  )
+    return t.skip("local scanner not installed");
+  const { scannerPins } = await import(
+    "../scripts/lib/knowledge-observation.mjs"
+  );
+  const { options, enroll, file, out } = await sample(t);
+  await enroll();
+  const cfg = JSON.parse(await fs.readFile(file, "utf8"));
+  await fs.writeFile(
+    file,
+    JSON.stringify({ ...cfg, knowledgeScan: await scannerPins() }),
+  );
+  const query = options.pool.query;
+  for (const scenario of ["revision", "path", "clean", "flagged"]) {
+    const fake =
+      "gh" +
+      "p_" +
+      (await import("node:crypto")).randomBytes(18).toString("hex");
+    options.pool.query = async (sql, args) => {
+      const data = await query(sql, args);
+      if (sql.includes("source_artifacts")) return data;
+      const scan = sql.includes("left join");
+      const rows = data.rows.map((r, i) => {
+        const content =
+          i === 1 && scenario === "flagged"
+            ? fake
+            : "never publish these sentences or filenames";
+        if (scan && scenario === "revision" && !i) r.rev = "replaced";
+        if (scan && scenario === "path" && i) r.file = "sources/next.md";
+        return {
+          ...r,
+          content,
+          hash: createHash("sha256").update(content).digest("hex"),
+        };
+      });
+      return { rows: scan ? rows.reverse() : rows };
+    };
+    await fs.unlink(out).catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+    });
+    const r = await observe(options);
+    if (["revision", "path"].includes(scenario)) {
+      assert.equal(r.inventory, null);
+      assert.equal(r.knowledge.status, "unobserved");
+    } else {
+      assert.equal(r.inventory.markdown.matching, 1);
+      assert.equal(r.knowledge.scanned, 2);
+      assert.equal(
+        r.knowledge.status,
+        scenario === "clean" ? "checked" : "review",
+      );
+    }
+    const body = await fs.readFile(out, "utf8");
+    assert.ok(
+      !body.includes(fake) &&
+        !body.includes(".md") &&
+        !body.includes("never publish"),
+    );
+  }
+});

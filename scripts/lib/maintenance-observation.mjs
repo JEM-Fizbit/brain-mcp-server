@@ -148,6 +148,7 @@ export async function inventory({
   inboxDir,
   pool,
   comparison,
+  recordHeads,
 }) {
   const state = await fs.readFile(stateFile, "utf8");
   const { files: tracked, pendingDeletions } = JSON.parse(state);
@@ -179,6 +180,7 @@ export async function inventory({
   `,
     [brainId],
   );
+  recordHeads?.(rows);
   const vault = rows.filter((r) => !r.file.startsWith("sources/"));
   const heads = new Map(vault.map((r) => [r.file, r]));
   const matched = [];
@@ -318,6 +320,7 @@ export async function observe(options) {
     conf.enabled !== true
   )
     return;
+  const enrolled = Object.hasOwn(conf, "knowledgeScan");
   const dir = conf.directory;
   const comparison = Object.hasOwn(conf, "sourceBaselineSha256")
     ? {
@@ -357,11 +360,17 @@ export async function observe(options) {
       : previous === undefined;
     if (
       sameProfile &&
+      stat.mtimeMs <= Date.parse(last.at) &&
+      (enrolled
+        ? last.knowledge?.version === 1
+        : !Object.hasOwn(last, "knowledge")) &&
       last.format === 2 &&
       Object.hasOwn(last, "doctorStartedAt") &&
       age >= 0 &&
       age <
-        (last.inventory && previous?.status !== "unobserved"
+        (last.inventory &&
+        previous?.status !== "unobserved" &&
+        last.knowledge?.status !== "unobserved"
           ? interval
           : 5 * 60_000)
     )
@@ -420,8 +429,15 @@ export async function observe(options) {
   )
     ? check("postgres_summary").details.openConflicts
     : null;
+  let inventoryHeads;
   try {
-    report.inventory = await inventory({ ...options, comparison });
+    report.inventory = await inventory({
+      ...options,
+      comparison,
+      recordHeads: (rows) => {
+        inventoryHeads = rows;
+      },
+    });
   } catch {
     report.inventory = null;
   }
@@ -430,6 +446,30 @@ export async function observe(options) {
       version: 1,
       status: "unobserved",
     };
+  if (enrolled) {
+    report.knowledge = { version: 1, status: "unobserved" };
+    try {
+      if (!report.inventory || !inventoryHeads)
+        throw Error("Missing inventory");
+      const { inspectHeads } = await import("./knowledge-observation.mjs");
+      const { summary } = await inspectHeads({
+        pool: options.pool,
+        brainId,
+        pins: conf.knowledgeScan,
+        inventoryHeads,
+      });
+      const md = report.inventory?.markdown;
+      if (md && md.hosted + md.hostedOnlySources === summary.scanned)
+        report.knowledge = summary;
+    } catch (error) {
+      if (error?.code === "HEADS_MOVED") {
+        report.inventory = null;
+        if (comparison)
+          report.sourceComparison = { version: 1, status: "unobserved" };
+      }
+      // Never print a scanner error or claim coverage on failure.
+    }
+  }
   report.finished = new Date().toISOString();
   const tmp = path.join(dir, "." + randomUUID() + ".tmp");
   await fs.writeFile(tmp, JSON.stringify(report, null, 2) + "\n", {

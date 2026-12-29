@@ -63,6 +63,40 @@ Require the expected profile, version and baseline ID, a fresh Doctor report
 and ordered comparison times within the inventory interval. A missing or
 stale comparison cannot clear a required check even if totals match.
 
+### Optional local credential and link checks
+
+To enable the check, add `knowledgeScan` with `binary` and `rules` set to
+the reviewed SHA-256 digests of the Homebrew Gitleaks executable at
+`/opt/homebrew/bin/gitleaks` and `~/.config/gitleaks/global.toml`.
+After an upgrade verify the new versions before updating either pin.
+Removing the setting disables this check. An enrollment change refreshes
+the observation on the next automatic cycle. Other profiles do not opt in.
+
+The Doctor reads current hosted Markdown, including source companions,
+into memory. File, revision and hash must agree across the initial sync
+inventory, scan and final hosted check. A mismatch invalidates coverage.
+It sends each document through a local pipe with an empty child environment.
+It never scans stored original binaries or earlier revisions. The check
+detects patterns and can miss secrets. It ignores source opt-out comments
+and excludes a specific generic match for historical audit counts.
+
+Format 2 adds `knowledge` version 1. Require a fresh observation and
+`scanned` equal to the vault plus hosted-only source count. A `checked`
+status means zero flagged documents. For `review`, an authorised local
+operator can repeat `inspectHeads` with the enrolled pins and profile pool
+to inspect only filename and rule in memory. Treat filenames as private.
+Verify each candidate privately and follow the owner’s incident procedure.
+Never send a matched value to a model. A failed scan, missing pins,
+inconsistent inventory or timeout yields `unobserved` and a short retry.
+Never infer a clear result from missing evidence or from Doctor status.
+
+For trend comparisons, `pages` excludes source companions and rotated
+LOG and JOURNAL archives. `links` counts resolved non-self internal link
+edges in that set. Identical targets repeated in the same syntax on a
+page count once. Different syntaxes can count separately. `components` counts connected groups ignoring
+direction, including isolated pages. These descriptive counts do not
+change lint findings, alert thresholds or authorisation to edit.
+
 ## Connectivity recovery — 11 November 2026
 
 The local sync worker preserves transport codes from nested `AggregateError`
