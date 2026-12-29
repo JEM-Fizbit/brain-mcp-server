@@ -279,6 +279,7 @@ export class RevisionBrainStore implements BrainStore {
       const results = await this.revisionStore.searchFiles(brainId, query, {
         maxResults: cap,
         includeOperational: options.includeOperational,
+        excludeCompanions: !!options.discoveryExclusions,
         visibleFiles: options.visibleFiles
           ? Array.from(options.visibleFiles)
           : undefined,
@@ -298,11 +299,13 @@ export class RevisionBrainStore implements BrainStore {
       const textMatches = await this.sourceStore.searchArtifactText(
         brainId,
         query,
-        cap
+        cap,
+        options.discoveryExclusions
       );
       sourceCandidates.push(
         ...textMatches.map((result) => ({
           filename: `sources/${result.path}`,
+          ...(options.discoveryExclusions ? { sourceDate: result.sourceDate } : {}),
           lineNumber: result.lineNumber,
           line: result.line,
           scope: "sources" as const,
@@ -311,7 +314,7 @@ export class RevisionBrainStore implements BrainStore {
     }
 
     if (
-      this.sourceStore &&
+      this.sourceStore && !options.discoveryExclusions &&
       (scope === "sources" || scope === "all")
     ) {
       const lowerQuery = query.toLowerCase();

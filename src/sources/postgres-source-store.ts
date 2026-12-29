@@ -1,3 +1,4 @@
+import { archiveJoin } from "./search-eligibility.js";
 import pg from "pg";
 import {
   lineMatchesSearchQuery,
@@ -101,6 +102,7 @@ interface SourceBrainLinkRow {
 }
 
 interface SourceTextSearchRow {
+  source_date: string | null;
   source_id: string;
   source_label: string;
   artifact_id: string;
@@ -534,7 +536,8 @@ export class PostgresSourceMetadataStore implements SourceMetadataStore {
   async searchArtifactText(
     brainId: string,
     query: string,
-    maxResults: number
+    maxResults: number,
+    discoveryExclusions?: string[]
   ): Promise<SourceTextSearchResult[]> {
     const trimmed = query.trim();
     if (!trimmed || maxResults <= 0) return [];
@@ -550,6 +553,7 @@ export class PostgresSourceMetadataStore implements SourceMetadataStore {
         select
           s.id as source_id,
           s.label as source_label,
+          s.source_date::text as source_date,
           a.id as artifact_id,
           coalesce(
             a.metadata->>'local_path',
@@ -563,6 +567,7 @@ export class PostgresSourceMetadataStore implements SourceMetadataStore {
         from brain.source_artifact_text t
         join brain.source_artifacts a on a.id = t.artifact_id
         join brain.sources s on s.id = a.source_id
+        ${discoveryExclusions ? archiveJoin(limitParam + 1) : ""}
         where s.brain_id = $1
           and (${contentClauses})
         order by s.category, s.label, t.created_at desc
@@ -572,6 +577,7 @@ export class PostgresSourceMetadataStore implements SourceMetadataStore {
         brainId,
         ...candidateTerms.map((term) => `%${escapeLikePattern(term)}%`),
         Math.max(maxResults * 4, 8),
+        ...(discoveryExclusions ? [discoveryExclusions] : []),
       ]
     );
 
@@ -582,6 +588,7 @@ export class PostgresSourceMetadataStore implements SourceMetadataStore {
       for (const line of matchingLines(row.content, trimmed, remaining)) {
         matches.push({
           sourceId: row.source_id,
+          ...(discoveryExclusions ? { sourceDate: row.source_date } : {}),
           sourceLabel: row.source_label,
           artifactId: row.artifact_id,
           path,

@@ -475,6 +475,7 @@ export class PostgresRevisionStore implements RevisionStore {
             )
           )
           and ($5::text[] is null or r.filename = any($5::text[]))
+          ${options.excludeCompanions ? "and lower(r.filename) not like 'sources/%'" : ""}
         order by search_rank desc, r.filename
         limit $3
       `,
@@ -539,6 +540,7 @@ export class PostgresRevisionStore implements RevisionStore {
               )
             )
             and ($3::text[] is null or r.filename = any($3::text[]))
+          ${options.excludeCompanions ? "and lower(r.filename) not like 'sources/%'" : ""}
           order by r.filename
           limit 500
         `,

@@ -36,6 +36,8 @@ primary_region = "lhr"
   # (key in Fly secret OPENAI_API_KEY; personal source category never embedded).
   # Remove this line to switch it off; brain_search then returns keyword results only.
   BRAIN_SEMANTIC_BACKEND = "pgvector"
+  # Omitted searches include a separate group of reviewed source passages.
+  BRAIN_GROUPED_SEARCH_ID = "ai-brain-jem"
   # Spec 019 phase 3, set from a 4-arm A/B on the live deployment. Keeping a
   # pooled connection past the 10s default is the whole effect: at a ~26s gap,
   # idle=10s reused 0/6 across two keepalive settings, idle=120s reused 6/6 and

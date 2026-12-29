@@ -16,8 +16,8 @@ Direct session updates and selected source ingestion are primary: use brain_sour
 capability discovery reports them available. Capture is optional for deferred or blocked work, never a mandatory \
 intermediary. Source-backed corrections remain automatic under existing authority with readable change logs.
 
-Notes: brain_read_file and brain_search take a scope param ("brain" default, "sources", or "all") to \
-reach original ingested material; brain_sync_status reports hosted sync health. A Brain is authoritative \
+Notes: brain_read_file defaults to Brain files. Use scope="sources" for originals. Omit scope for normal \
+brain_search discovery. Explicit "all" mixes both rankings. brain_sync_status reports hosted sync health. A Brain is authoritative \
 only for the stable knowledge in its ownership scope, not live project state or another Brain's domain. \
 Use first-class repos, trackers, and workspaces for in-progress work. Do not write Brain content unless \
 the user requested it or the approved task clearly requires a narrow update.`;

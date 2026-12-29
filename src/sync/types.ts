@@ -132,6 +132,7 @@ export interface ConflictResolutionResult {
 }
 
 export interface SearchOptions {
+  excludeCompanions?: boolean;
   maxResults?: number;
   includeOperational?: boolean;
   visibleFiles?: readonly string[];

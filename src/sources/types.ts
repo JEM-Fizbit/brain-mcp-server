@@ -87,6 +87,7 @@ export interface RecordSourceBrainLinkInput {
 }
 
 export interface SourceTextSearchResult {
+  sourceDate?: string | null;
   sourceId: string;
   sourceLabel: string;
   artifactId: string;
@@ -152,7 +153,8 @@ export interface SourceMetadataStore {
   searchArtifactText(
     brainId: string,
     query: string,
-    maxResults: number
+    maxResults: number,
+    discoveryExclusions?: string[]
   ): Promise<SourceTextSearchResult[]>;
   readArtifactText(
     brainId: string,

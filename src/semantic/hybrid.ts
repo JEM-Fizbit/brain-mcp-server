@@ -8,6 +8,7 @@ const RRF_K = 60;
 export function semanticHitToResult(hit: SemanticHit, score: number): SearchResult {
   const snippet = hit.text.replace(/\s+/g, " ").trim();
   return {
+    ...(hit.sourceDate !== undefined ? { sourceDate: hit.sourceDate } : {}),
     filename: hit.filename, lineNumber: hit.lineNumber, scope: hit.scope, score, mechanism: "semantic",
     line: hit.heading ? `[${hit.heading}] ${snippet}` : snippet,
   };
@@ -32,12 +33,12 @@ export function fuseResults(keyword: SearchResult[], semantic: SemanticHit[], ma
     .map(({ result, score }) => ({ ...result, score }));
 }
 
-export interface HybridOutcome { results: SearchResult[]; notice: string | null }
+export interface HybridOutcome { results: SearchResult[]; notice: string | null; weakOnly?: boolean }
 
 /** Adds semantic recall to keyword results; any semantic failure degrades to keyword-only, visibly. */
 export async function withSemanticRecall(
   brain: BrainDefinition, query: string, keyword: SearchResult[] | Promise<SearchResult[]>,
-  options: { scope: "brain" | "sources" | "all"; maxResults: number },
+  options: { scope: "brain" | "sources" | "all"; maxResults: number; discoveryExclusions?: string[] },
 ): Promise<HybridOutcome> {
   const semantic = activeSemantic(brain);
   if (!semantic || !query.trim()) return { results: await keyword, notice: null };
@@ -47,10 +48,23 @@ export async function withSemanticRecall(
     keyword,
     semantic.index.search(brain.id, query, {
       topK: Math.min(20, Math.max(5, Math.ceil(options.maxResults / 3))),
+      discoveryExclusions: options.discoveryExclusions,
       scopes: options.scope === "all" ? ["brain", "sources"] : [options.scope],
     }).then(hits => ({ hits, failed: false }), () => ({ hits: [] as SemanticHit[], failed: true })),
   ]);
-  return recall.failed
-    ? { results, notice: "Semantic results unavailable right now; showing keyword results only." }
-    : { results: fuseResults(results, recall.hits, options.maxResults), notice: null };
+  if (recall.failed) return { results, notice: "Semantic results unavailable right now; showing keyword results only." };
+  // The optional source supplement can be noisy. Preserve Brain recall even
+  // for weak paraphrases, but do not present weak neighbours as guidance.
+  const hits = options.discoveryExclusions && options.scope === "sources"
+    ? recall.hits.filter(hit => hit.score >= 0.40)
+    : recall.hits;
+  const weakOnly = options.discoveryExclusions && options.scope === "brain" && !results.length &&
+    hits.length > 0 && hits.every(hit => hit.score < 0.35);
+  // At a tight cap, break a weak semantic tie in favour of an exact hit.
+  const ranked = options.discoveryExclusions && options.scope === "brain" && results.length && hits.every(h => h.score < 0.35)
+    ? [...results, ...fuseResults([], hits, options.maxResults).filter(h =>
+        !results.some(r => h.filename === r.filename && h.lineNumber === r.lineNumber))].slice(0, options.maxResults)
+    : fuseResults(results, hits, options.maxResults);
+  return { results: ranked, notice: null,
+    ...(weakOnly ? {weakOnly: true} : {}) };
 }

@@ -1,3 +1,4 @@
+import { archiveJoin } from "../sources/search-eligibility.js";
 import type pg from "pg";
 import { isDefaultKnowledgeSearchPath } from "../search-ranking.js";
 import { chunkPassages, embeddingInput, isHeadingOnly, lineNumberAt, MAX_PASSAGE_CHARS, PASSAGE_LAYOUT, sha256, type TextChunk } from "./chunk.js";
@@ -5,6 +6,7 @@ import type { EmbeddingProvider } from "./provider.js";
 import type { SemanticConfig } from "./config.js";
 
 export interface SemanticHit {
+  sourceDate?: string | null;
   scope: "brain" | "sources";
   filename: string;
   heading: string | null;
@@ -134,7 +136,8 @@ export class PgSemanticIndex {
   }
 
   /** Hydrate the same current revisions in batches, rather than one network round trip per document. */
-  private async searchContents(brainId: string, documents: LiveDocument[]): Promise<Map<string, string | null>> {
+  private async searchContents(brainId: string, documents: LiveDocument[],
+    discoveryExclusions?: string[], dates = new Map<string, string | null>()): Promise<Map<string, string | null>> {
     const contents = new Map<string, string | null>();
     const brain = documents.filter(document => document.scope === "brain");
     const sources = documents.filter(document => document.scope === "sources");
@@ -152,17 +155,23 @@ export class PgSemanticIndex {
         }
       })() : undefined,
       sources.length ? (async () => {
-        const result = await this.pool.query<{ artifact_id: string; content: string; content_sha256: string }>(
+        const result = await this.pool.query<{ artifact_id: string; content: string; content_sha256: string; path?: string; source_date?: string | null }>(
           `select distinct on (t.artifact_id) t.artifact_id, t.content, t.content_sha256
+                  ${discoveryExclusions ? ", eligible.path, eligible.source_date" : ""}
              from brain.source_artifact_text t
              join brain.source_artifacts a on a.id = t.artifact_id
              join brain.sources s on s.id = a.source_id
+             ${discoveryExclusions ? archiveJoin(3) : ""}
             where s.brain_id = $1 and t.artifact_id = any($2::uuid[])
             order by t.artifact_id, t.created_at desc`,
-          [brainId, sources.map(document => document.artifactId)]);
+          [brainId, sources.map(document => document.artifactId), ...(discoveryExclusions ? [discoveryExclusions] : [])]);
         const current = new Map(result.rows.map(row => [row.artifact_id, row]));
         for (const document of sources) {
           const row = current.get(document.artifactId!);
+          if (discoveryExclusions) {
+            if (!row || document.key !== `sources/${row.path}#${document.artifactId}`) continue;
+            dates.set(`sources/${row.path}`, row.source_date ?? null);
+          }
           contents.set(`sources:${document.key}`, row?.content_sha256 === document.sha ? row.content : null);
         }
       })() : undefined,
@@ -278,9 +287,12 @@ export class PgSemanticIndex {
    */
   async search(
     brainId: string, query: string,
-    options: { topK: number; scopes: Array<"brain" | "sources">; visibleFiles?: ReadonlySet<string>; vector?: number[] },
+    options: { topK: number; scopes: Array<"brain" | "sources">; visibleFiles?: ReadonlySet<string>; vector?: number[]; discoveryExclusions?: string[] },
   ): Promise<SemanticHit[]> {
     const vector = options.vector ?? await this.embedQuery(query);
+    // Exclude old copies before LIMIT so a high-scoring snapshot cannot
+    // crowd out a current document. Hydration rechecks eligibility and hash.
+    const archiveFilter = options.discoveryExclusions && options.scopes.includes("sources");
     const rows = await this.pool.query<{
       scope: "brain" | "sources"; document_key: string; source_artifact_id: string | null; document_sha256: string;
       heading: string | null; char_start: number; char_end: number; distance: number;
@@ -289,9 +301,13 @@ export class PgSemanticIndex {
               embedding operator(extensions.<=>) $2::${VECTOR} as distance
          from brain.semantic_chunks
         where brain_id = $1 and model = $3 and scope = any($4::text[])
+        ${options.discoveryExclusions ? "and (scope <> 'brain' or lower(document_key) not like 'sources/%')" : ""}
+        ${archiveFilter ? `and (scope <> 'sources' or source_artifact_id in
+          (select a.id from brain.source_artifacts a ${archiveJoin(6)}))` : ""}
         order by embedding operator(extensions.<=>) $2::${VECTOR}
         limit $5`,
-      [brainId, literal(vector), await this.servingKey(brainId), options.scopes, Math.max(options.topK * 4, 40)],
+      [brainId, literal(vector), await this.servingKey(brainId), options.scopes, Math.max(options.topK * 4, 40),
+        ...(archiveFilter ? [options.discoveryExclusions] : [])],
     );
     const documents = new Map<string, LiveDocument>();
     for (const row of rows.rows) {
@@ -301,7 +317,8 @@ export class PgSemanticIndex {
         scope: row.scope, key: row.document_key, artifactId: row.source_artifact_id, sha: row.document_sha256,
       });
     }
-    const contents = await this.searchContents(brainId, [...documents.values()]);
+    const dates = new Map<string, string | null>();
+    const contents = await this.searchContents(brainId, [...documents.values()], options.discoveryExclusions, dates);
     type Group = { scope: "brain" | "sources"; filename: string; heading: string | null; content: string;
       score: number; spans: Array<{ start: number; end: number }> };
     // A result is a cluster of nearby passages in one section, best first.
@@ -343,6 +360,7 @@ export class PgSemanticIndex {
       });
       const first = group.content.slice(spans[0].start, spans[0].end);
       return {
+        ...(dates.has(group.filename) ? { sourceDate: dates.get(group.filename) } : {}),
         scope: group.scope, filename: group.filename, heading: group.heading, score: group.score,
         lineNumber: lineNumberAt(group.content, spans[0].start + first.length - first.trimStart().length),
         text: parts.join("\n"), passages: spans.length,

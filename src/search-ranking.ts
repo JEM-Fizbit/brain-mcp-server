@@ -22,6 +22,7 @@ export interface SearchCandidate {
   scope: SearchResultScope;
   /** Optional store-native score, such as Postgres ts_rank_cd. */
   nativeScore?: number;
+  sourceDate?: string | null;
   nativeMechanism?: "fts";
 }
 

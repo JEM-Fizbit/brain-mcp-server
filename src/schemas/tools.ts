@@ -126,9 +126,9 @@ export const SearchSchema = BrainIdSchema.extend({
     ),
   scope: z
     .enum(["brain", "sources", "all"])
-    .default("brain")
+    .optional()
     .describe(
-      'Where to search. "brain" (default) searches Brain files only — fast, focused on summarised knowledge. "sources" searches the sources/ archive (original ingested documents: bios, assessments, meeting notes, writing samples, correspondence, etc.). "all" searches both. Escalate to "sources" or "all" when the query concerns specific documents, past correspondence, assessment details, or when brain_search returns no matches on something you expect to exist.'
+      'Omit for normal discovery. Enabled hosted deployments show Brain guidance and eligible supporting sources separately. Others search Brain only. Explicit "brain" searches files, "sources" the archive, "all" one combined ranking.'
     ),
   max_results: z
     .number()

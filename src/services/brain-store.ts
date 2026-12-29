@@ -27,6 +27,8 @@ export interface FileMetadata {
 export type { SearchResult } from "../search-ranking.js";
 
 export interface BrainSearchOptions {
+  /** Omitted-scope discovery only. Exclude companion files and restrict archive candidates. */
+  discoveryExclusions?: string[];
   scope?: SearchScope;
   maxResults?: number;
   includeOperational?: boolean;

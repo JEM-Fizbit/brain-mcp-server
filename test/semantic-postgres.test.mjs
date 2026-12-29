@@ -109,4 +109,51 @@ test('pgvector index embeds live knowledge, hydrates current text and never show
   const closing = notes.find(h => /Closing/.test(h.text));
   assert.ok(opening && closing && opening !== closing, 'distant matches are separate results');
   for (const hit of notes) assert.ok(hit.passages <= 4 && !(/Opening/.test(hit.text) && /Closing/.test(hit.text)));
+
+  // An omitted-scope search rechecks the live catalogue even before reconciliation.
+  const { PostgresSourceMetadataStore } = await import(new URL('sources/postgres-source-store.js', dist));
+  const originals = new PostgresSourceMetadataStore(pool);
+  const excluded = ['personal'];
+  const keywords = () => originals.searchArtifactText(brainId, 'retrieval', 10, excluded);
+  const semantic = () => index.search(brainId, 'retrieval', { topK: 5, scopes: ['sources'], discoveryExclusions: excluded });
+  assert.deepEqual(await keywords(), [], 'pending');
+  assert.deepEqual(await semantic(), []);
+  await pool.query("update brain.sources set status='processed', source_date='2020-01-01' where brain_id=$1", [brainId]);
+  assert.equal((await keywords())[0].sourceDate, '2020-01-01');
+  assert.deepEqual((await semantic()).map(h=>h.sourceDate), ['2020-01-01']);
+  assert.deepEqual(await originals.searchArtifactText(brainId, 'private', 10, excluded), []);
+  assert.equal((await originals.searchArtifactText(brainId, 'private', 10)).length, 2);
+  await write('sources/personal/example.md', 'hiddenexample');
+  await index.reconcile(brainId);
+  assert.deepEqual(await store.searchFiles(brainId,'hiddenexample',{excludeCompanions:true}), []);
+  assert.equal((await store.searchFiles(brainId,'hiddenexample')).length, 1);
+  assert(!(await index.search(brainId,'hiddenexample',{scopes:['brain'],topK:20,discoveryExclusions:excluded})).some(h=>h.filename.startsWith('sources/')));
+  const change = clause => pool.query('update brain.source_artifacts a set '+clause+
+    " from brain.sources s where s.id=a.source_id and s.brain_id=$1 and s.category='research'",[brainId]);
+  for (const [category, path] of [['working','other/working-copy.md'],['archive','other/history.md'],
+      ['research','research/LOG.md'],['research','research/Journal.md'],['research','working/copy.md']]) {
+    await pool.query("update brain.sources set category=$2 where brain_id=$1 and label='research-note'",[brainId,category]);
+    await pool.query("update brain.source_artifacts a set external_id=$2 from brain.sources s where s.id=a.source_id and s.brain_id=$1 and s.label='research-note'", [brainId,path]);
+    await index.reconcile(brainId);
+    assert.equal((await originals.searchArtifactText(brainId,'retrieval',10)).length,1);
+    assert.deepEqual(await keywords(), [], path);
+    assert.deepEqual(await semantic(), [], path);
+  }
+  await change("external_id='research/note.md'");
+  await index.reconcile(brainId);
+  assert.equal((await semantic()).length,1);
+  await change("external_id='research/new.md'");
+  assert.deepEqual(await semantic(), [], 'moved since indexing');
+  await change("external_id='research/note.md', retention_status='deleted'");
+  assert.deepEqual(await keywords(), []);
+  assert.deepEqual(await semantic(), []);
+  await change("retention_status='active'");
+  await pool.query(`insert into brain.source_artifacts (source_id,artifact_kind,external_id,retention_status)
+    select id,'markdown_conversion','research/note.md','snapshot' from brain.sources
+    where brain_id=$1 and category='research'`, [brainId]);
+  assert.equal((await keywords()).length, 1);
+  assert.equal((await semantic()).length, 1);
+  await addSource('research','duplicate path');
+  assert.deepEqual(await keywords(), []);
+  assert.deepEqual(await semantic(), []);
 });
