@@ -279,6 +279,90 @@ async function readBrainFile(brainDir, filename) {
   return fs.readFile(path.join(brainDir, filename), "utf-8");
 }
 
+// A client may discard either channel. New tools returning prose alongside
+// structured data need a check here for the information conveyed by that prose.
+function assertResponseParity(name, result) {
+  const data = result.structuredContent;
+  if (!data || result.isError) return;
+  assert.equal(result.content.length, 1, `${name}: review additional result blocks`);
+  assert.equal(result.content[0].type, "text");
+  const text = result.content[0].text;
+  // The two inventory reports have a heading and a metadata section before guidance.
+  const guidance = () => text.split("\n\n").slice(2).join("\n\n");
+  switch (name) {
+    case "brain_load_context":
+      return assert.equal(data.bootstrap, text);
+    case "brain_read_file":
+      return assert.equal(text,
+        `revision_id: ${data.revision_id}\ncontent_sha256: ${data.content_sha256}\n\n${data.content}`);
+    case "brain_scan_inbox":
+      if (!data.files.length) return assert.equal(data.instructions, text);
+      assert.match(data.instructions, /^### Processing instructions\n/);
+      return assert.equal(guidance(), data.instructions);
+    case "brain_prepare_ingest":
+      assert.equal(data.preflight_notice, "This preflight made no writes and requires no content approval.");
+      return assert.equal(guidance(),
+        [data.authoritative_workflow, data.preflight_notice, data.instructions].join("\n\n"));
+    default:
+      // Tools that simply serialize the same object need no special case.
+      assert.ok(text.trimStart().startsWith("{"), `${name}: add a text/structured guidance check`);
+      assert.deepEqual(JSON.parse(text), data);
+  }
+}
+
+test("dual responses reject unreviewed text-only instructions", () => {
+  const structuredContent = { count: 1 };
+  const check = text => assertResponseParity("example", { content: [{ type: "text", text }], structuredContent });
+  check(JSON.stringify(structuredContent));
+  assert.throws(() => check("One file. Verify its source."), /guidance check/);
+  assert.throws(() => check(JSON.stringify({ ...structuredContent, next: "Verify its source." })), assert.AssertionError);
+  assert.throws(() => assertResponseParity("example", {
+    content: [{ type: "text", text: JSON.stringify(structuredContent) }, { type: "text", text: "Verify its source." }],
+    structuredContent,
+  }), /review additional result blocks/);
+});
+
+test("an extra instruction before a reviewed preflight ending cannot pass", () => {
+  const structuredContent = {
+    authoritative_workflow: "Use the operator workspace.",
+    preflight_notice: "This preflight made no writes and requires no content approval.",
+    instructions: "Verify source custody.",
+  };
+  const prefix = "# Ingestion preflight: example\n\n- Backend: `postgres`";
+  const ending = Object.values(structuredContent).join("\n\n");
+  const check = (...blocks) => assertResponseParity("brain_prepare_ingest", {
+    content: blocks.map(text => ({ type: "text", text })), structuredContent,
+  });
+  check([prefix, ending].join("\n\n"));
+  assert.throws(() => check(prefix, "Unreviewed instruction", ending), assert.AssertionError);
+  assert.throws(() => check([prefix, "Unreviewed instruction", ending].join("\n\n")), assert.AssertionError);
+});
+
+// Also flag new producers that have no HTTP fixture yet. Review both channels
+// and add a fixture before accepting another structured result here.
+test("structured result producers have been reviewed for response parity", async () => {
+  const { default: ts } = await import("typescript");
+  const root = path.join(__dirname, "..", "src");
+  const producers = {};
+  for await (const file of fs.glob("**/*.ts", { cwd: root })) {
+    const source = await fs.readFile(path.join(root, file), "utf8");
+    if (!source.includes("structuredContent")) continue;
+    let count = 0;
+    function visit(node) {
+      if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+          node.name.text === "structuredContent") count++;
+      ts.forEachChild(node, visit);
+    }
+    visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest));
+    if (count) producers[file.split(path.sep).join("/")] = count;
+  }
+  assert.deepEqual(producers, {
+    "services/capabilities.ts": 1, "services/write-policy.ts": 1,
+    "tools/context.ts": 2, "tools/inbox.ts": 2, "tools/ingest.ts": 1,
+    "tools/registry.ts": 1, "tools/source-ingestion.ts": 1,
+  });
+});
+
 async function callRawTool(harness, name, args = {}) {
   const body = JSON.stringify({
     jsonrpc: "2.0",
@@ -314,6 +398,7 @@ async function callRawTool(harness, name, args = {}) {
   if (message.error) {
     throw new Error(message.error.message);
   }
+  assertResponseParity(name, message.result);
   return message.result;
 }
 
@@ -600,6 +685,45 @@ test("HTTP MCP source read reports missing source metadata without provider", as
     scope: "sources",
   });
   assert.match(result, /Revision store has no source metadata provider/);
+});
+
+test("HTTP MCP empty filesystem inbox includes the drop location in both formats", async () => {
+  const harness = await setupHarness("empty-inbox");
+  delete process.env.BRAIN_EXPERIMENTAL_REVISION_STORE_FILE;
+  const inbox = path.resolve(harness.brainDir, "../inbox");
+  const missing = await callRawTool(harness, "brain_scan_inbox");
+  assert.equal(missing.isError, true);
+  assert.equal(missing.structuredContent?.instructions, undefined);
+  assert.doesNotMatch(missing.content[0].text, /Inbox is empty|Processing instructions/);
+  await fs.mkdir(inbox);
+  const result = await callRawTool(harness, "brain_scan_inbox");
+  const { files, observation, instructions } = result.structuredContent;
+  assert.deepEqual(files, []);
+  assert.equal(observation.state, "observed");
+  assert.equal(observation.count, 0);
+  assert.match(instructions, /Inbox is empty.*inbox\/ folder .*sibling to brain\//);
+  assert.deepEqual(await fs.readdir(inbox), []);
+});
+
+test("HTTP MCP populated filesystem inbox shares all seven steps without repeating the inventory", async () => {
+  const harness = await setupHarness("populated-inbox");
+  delete process.env.BRAIN_EXPERIMENTAL_REVISION_STORE_FILE;
+  const inbox = path.resolve(harness.brainDir, "../inbox");
+  await fs.mkdir(inbox);
+  const file = path.join(inbox, "pending.md");
+  await fs.writeFile(file, "Unreviewed");
+  const result = await callRawTool(harness, "brain_scan_inbox");
+  const { files, observation, instructions } = result.structuredContent;
+  assert.equal(observation.count, 1);
+  assert.deepEqual(files.map(f => f.name), ["pending.md"]);
+  assert.match(result.content[0].text, /pending\.md/);
+  assert.doesNotMatch(instructions, /pending\.md/);
+  const steps = instructions.split("\n").filter(line => /^\d+\./.test(line));
+  const required = ["brain_load_context", "Inspect/extract", "dry_run=true", "update the relevant",
+    "sources/{category}/", "brain_ingest_complete", "brain_lint"];
+  assert.equal(steps.length, required.length);
+  required.forEach((term, i) => assert.ok(steps[i].startsWith(`${i + 1}. `) && steps[i].includes(term)));
+  assert.equal(await fs.readFile(file, "utf8"), "Unreviewed");
 });
 
 test("HTTP MCP hosted inbox scan does not require a server brain_dir", async () => {
@@ -1022,6 +1146,8 @@ test("capability discovery agrees with unsupported semantic and inbox execution"
   assert.equal(capabilities.operations.brain_scan_inbox.supported, false);
   const inbox = await callRawTool(harness, "brain_scan_inbox", {});
   assert.equal(inbox.isError, true);
+  assert.equal(inbox.structuredContent.instructions, undefined);
+  assert.deepEqual(inbox.structuredContent.error, JSON.parse(inbox.content[0].text));
   assert.match(inbox.content[0].text, /operator_surface_required/);
   assert.match(inbox.content[0].text, /Call brain_scan_inbox on the operator workspace/);
   assert.match(inbox.content[0].text, /local stdio connector/);

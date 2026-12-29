@@ -147,7 +147,23 @@ Support does not grant permission. Role authorization does not prove support. Ap
 
 Where a hosted deployment enables semantic retrieval (spec 027), the hosted process keeps the derived pgvector index current in the background; writes never wait on it. `brain_semantic_index` is an explicit owner-only reconcile (a derived-index write) and `brain_semantic_search` reads the index. `brain_search` fuses semantic matches into keyword results and, if the embedding provider fails, returns keyword results with a visible notice. Disabled deployments refuse both semantic tools with `semantic_index_not_enabled` before any write.
 
-## Preflight response parity (v1.11.1)
+## Guidance in text and structured responses
+
+Some clients read only one representation. Generate each instruction once and
+include it in both. For new structured responses, check the raw tool result in
+[the HTTP tests](../test/revision-mcp.test.mjs) before updating the reviewed
+producer list. Include every text block and test any branch that changes the advice.
+
+A successful filesystem `brain_scan_inbox` returns `observation`, `files` and
+`instructions`. An observed empty inbox includes the drop location. A populated
+inbox includes the processing steps without repeating the file table. A failed
+or unsupported scan gives no empty-inbox advice.
+
+For `brain_prepare_ingest`, `structuredContent.preflight_notice` confirms that the
+check made no writes and needs no content approval. This applies only to the
+check. Any later write still requires its own authority and preconditions.
+
+### Preflight response parity (v1.11.1)
 
 `brain_prepare_ingest.structuredContent` retains `capabilities` and `source_categories` and adds `files` (sorted Brain filenames), `file_count`, `authoritative_workflow` and `instructions`. The workflow and instructions are the same strings included in the text response, generated from the same read-only inventory. Both response consumers receive the completion/verification guidance; filenames are not source bodies or a local-inbox observation. Hosted source custody uses the operator workflow unless direct session ingestion is explicitly enabled; discover its separate capability. The input schema and role/revision requirements are unchanged.
 

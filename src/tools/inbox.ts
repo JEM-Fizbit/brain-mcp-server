@@ -26,14 +26,10 @@ export function registerInboxTools(server: McpServer): void {
         const observation = { state: "observed", count: files.length, observed_at: new Date().toISOString() };
 
         if (files.length === 0) {
+          const instructions = "Inbox is empty. Drop files into the inbox/ folder (sibling to brain/) for processing.";
           return {
-            structuredContent: { observation, files: [] },
-            content: [
-              {
-                type: "text",
-                text: "Inbox is empty. Drop files into the inbox/ folder (sibling to brain/) for processing.",
-              },
-            ],
+            structuredContent: { observation, files, instructions },
+            content: [{ type: "text", text: instructions }],
           };
         }
 
@@ -42,13 +38,7 @@ export function registerInboxTools(server: McpServer): void {
             `| ${f.name} | ${formatSize(f.size)} | ${f.modified.toISOString().split("T")[0]} |`
         );
 
-        const result = [
-          `## Brain Inbox: ${files.length} file(s) pending`,
-          "",
-          "| File | Size | Modified |",
-          "|------|------|----------|",
-          ...rows,
-          "",
+        const instructions = [
           "### Processing instructions",
           "For each file:",
           "1. Read the per-Brain operations guide named by `brain_load_context`",
@@ -60,7 +50,16 @@ export function registerInboxTools(server: McpServer): void {
           "7. Run `brain_lint` after the coordinated update",
         ].join("\n");
 
-        return { content: [{ type: "text", text: result }], structuredContent: { observation, files } };
+        const text = [
+          `## Brain Inbox: ${files.length} file(s) pending`,
+          "",
+          "| File | Size | Modified |",
+          "|------|------|----------|",
+          ...rows,
+          "",
+          instructions,
+        ].join("\n");
+        return { content: [{ type: "text", text }], structuredContent: { observation, files, instructions } };
       } catch (error) {
         return capabilityFailure(error);
       }

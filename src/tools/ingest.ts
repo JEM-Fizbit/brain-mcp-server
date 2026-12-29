@@ -49,6 +49,7 @@ export function registerIngestTools(server: McpServer): void {
           ? "Authoritative workflow: this server can save source Markdown, record SOURCES.md provenance, append the Brain log, and clean its own inbox after reviewed Brain updates."
           : hostedIngestionAvailable(ctx.brain) ? "Authoritative workflow: this session can ingest directly with brain_source_prepare, brain_source_review and brain_source_apply. Preserve the selected original, review exact candidate changes, then apply under existing task authority and verify source and Brain read-back. Capture is optional for deferred or blocked handoffs. Local inbox cleanup remains separate; no Mac or Capture is required for hosted source ingestion."
           : "Authoritative workflow: use the selected Brain's local Monitor/operator workspace to preserve the source, update Postgres/Storage source metadata, and verify/clear the real inbox before Brain-content writes. Fly has no copy of that inbox or source tree. Return to hosted MCP only for reviewed Brain revision writes and revision-store logging; do not call the filesystem ingest mutation tools.";
+        const preflightNotice = "This preflight made no writes and requires no content approval.";
         const capability = [
           `# Ingestion preflight: ${source_label}`,
           "",
@@ -63,7 +64,7 @@ export function registerIngestTools(server: McpServer): void {
           "",
           authoritativeWorkflow,
           "",
-          "This preflight made no writes and requires no content approval.",
+          preflightNotice,
           "",
           analysis.instructions,
         ].join("\n");
@@ -75,6 +76,7 @@ export function registerIngestTools(server: McpServer): void {
             files: analysis.files,
             file_count: analysis.fileCount,
             authoritative_workflow: authoritativeWorkflow,
+            preflight_notice: preflightNotice,
             instructions: analysis.instructions,
           },
         };
