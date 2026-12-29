@@ -33,7 +33,12 @@ export function fuseResults(keyword: SearchResult[], semantic: SemanticHit[], ma
     .map(({ result, score }) => ({ ...result, score }));
 }
 
-export interface HybridOutcome { results: SearchResult[]; notice: string | null; weakOnly?: boolean }
+export interface HybridOutcome {
+  results: SearchResult[];
+  notice: string | null;
+  weakOnly?: boolean;
+  semanticFiles?: Set<string>;
+}
 
 /** Adds semantic recall to keyword results; any semantic failure degrades to keyword-only, visibly. */
 export async function withSemanticRecall(
@@ -61,10 +66,15 @@ export async function withSemanticRecall(
   const weakOnly = options.discoveryExclusions && options.scope === "brain" && !results.length &&
     hits.length > 0 && hits.every(hit => hit.score < 0.35);
   // At a tight cap, break a weak semantic tie in favour of an exact hit.
+  // Retain every bounded source candidate until after diversification.
+  const supplement = options.discoveryExclusions && options.scope === "sources";
+  const fusionLimit = supplement
+    ? results.length + hits.length : options.maxResults;
   const ranked = options.discoveryExclusions && options.scope === "brain" && results.length && hits.every(h => h.score < 0.35)
     ? [...results, ...fuseResults([], hits, options.maxResults).filter(h =>
         !results.some(r => h.filename === r.filename && h.lineNumber === r.lineNumber))].slice(0, options.maxResults)
-    : fuseResults(results, hits, options.maxResults);
+    : fuseResults(results, hits, fusionLimit);
   return { results: ranked, notice: null,
+    ...(supplement ? { semanticFiles: new Set(hits.map(h => h.filename)) } : {}),
     ...(weakOnly ? {weakOnly: true} : {}) };
 }

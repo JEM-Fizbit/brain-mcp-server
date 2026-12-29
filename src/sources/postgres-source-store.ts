@@ -184,19 +184,14 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
-function matchingLines(
-  content: string,
-  query: string,
-  maxResults: number
-): Array<{ lineNumber: number; line: string }> {
-  const results: Array<{ lineNumber: number; line: string }> = [];
-  const lines = content.split("\n");
-  for (const [index, line] of lines.entries()) {
-    if (!lineMatchesSearchQuery(line, query)) continue;
-    results.push({ lineNumber: index + 1, line });
-    if (results.length >= maxResults) break;
+// Pull another match only when the caller has space. Discovery takes a
+// turn per eligible path before a repetitive document can fill the pool.
+function* matchingLines(content: string, query: string) {
+  let lineNumber = 0;
+  for (const line of content.split("\n")) {
+    lineNumber++;
+    if (lineMatchesSearchQuery(line, query)) yield { lineNumber, line };
   }
-  return results;
 }
 
 export class PostgresSourceMetadataStore implements SourceMetadataStore {
@@ -582,22 +577,31 @@ export class PostgresSourceMetadataStore implements SourceMetadataStore {
     );
 
     const matches: SourceTextSearchResult[] = [];
-    for (const row of result.rows) {
-      const path = normalizeSourcePath(row.display_path || row.source_label);
-      const remaining = maxResults - matches.length;
-      for (const line of matchingLines(row.content, trimmed, remaining)) {
-        matches.push({
-          sourceId: row.source_id,
-          ...(discoveryExclusions ? { sourceDate: row.source_date } : {}),
-          sourceLabel: row.source_label,
-          artifactId: row.artifact_id,
-          path,
-          textFormat: row.text_format,
-          lineNumber: line.lineNumber,
-          line: line.line,
-        });
+    const rows = result.rows.map(row => ({
+      row, path: normalizeSourcePath(row.display_path || row.source_label),
+      lines: matchingLines(row.content, trimmed),
+    }));
+    while (matches.length < maxResults) {
+      const before = matches.length;
+      const seen = new Set<string>();
+      for (const { row, path, lines } of rows) {
+        if (seen.has(path)) continue;
+        for (let step = lines.next(); !step.done; step = lines.next()) {
+          const line = step.value;
+          matches.push({
+            sourceId: row.source_id,
+            ...(discoveryExclusions ? { sourceDate: row.source_date } : {}),
+            sourceLabel: row.source_label, artifactId: row.artifact_id,
+            path, textFormat: row.text_format, ...line,
+          });
+          if (matches.length >= maxResults) return matches;
+          if (discoveryExclusions) {
+            seen.add(path);
+            break;
+          }
+        }
       }
-      if (matches.length >= maxResults) break;
+      if (before === matches.length || !discoveryExclusions) break;
     }
     return matches;
   }

@@ -45,8 +45,9 @@ test('both lanes share a cap, preserve guidance, date the source and survive par
   for (const cap of [1,2,10,50]) {
     const text = formatDiscovery(await discover(store,brain,query,cap,false),cap);
     assert.match(text,/review.md/);
+    assert.doesNotMatch(text,/\[score=/);
     assert.equal(text.includes('source date 2001-02-03'),cap>1);
-    assert((text.match(/\[score=/g)||[]).length <= cap);
+    assert((text.match(/\[rank=/g)||[]).length <= cap);
     assert(text.length <= 150000);
     assert.equal((text.match(/report.md/g)||[]).length,cap>1?1:0);
     assert.doesNotMatch(text,/noise.md/);
@@ -69,4 +70,56 @@ test('both lanes share a cap, preserve guidance, date the source and survive par
   assert.match(partial,/keyword results only/);
   assert.match(partial,/Supporting sources unavailable/);
   await assert.rejects(run(async()=>{throw Error('database')}),/database/);
+});
+
+import { PostgresSourceMetadataStore } from '../dist/sources/postgres-source-store.js';
+import { formatSearchResults } from '../dist/tools/status.js';
+
+test('discovery rotates eligible files before spending the line budget, explicit order is unchanged', async () => {
+  const rows = ['first','second','third'].map((name,i)=>({
+    source_id:name, source_label:name, display_path:name+'.md', source_date:'2020-03-01',
+    content:i ? 'fixture' : Array.from({length:550},(_,j)=>'fixture '+j).join('\n'),
+  }));
+  const store = new PostgresSourceMetadataStore({query:async()=>({rows})});
+  for (const cap of [10,50,500]) {
+    const hits = await store.searchArtifactText('selected', query, cap, ['personal']);
+    assert.equal(hits.length,cap);
+    assert.deepEqual(hits.slice(0,4).map(h=>h.sourceId),['first','second','third','first']);
+    assert.equal(hits[3].lineNumber,2);
+    const explicit = await store.searchArtifactText('selected',query,cap);
+    assert(explicit.every(h=>h.sourceId==='first'));
+  }
+});
+
+test('grouped discovery protects guidance, exposes other files and distinct sections, and bounds long results', () => {
+  const file = (id,n,line) => ({...hit('sources',n), filename:'sources/'+id+'.md', line});
+  const files = ['one','two','three','four','five'];
+  const passages = files.map(id=>file(id,1,'first '+id));
+  const pool = [...passages, file('one',12,'first   one'),file('one',200,'exception much later'),
+    {...file('six',100,'[Next section] additional evidence'),mechanism:'semantic'}];
+  const run = (cap,guide,allowance,results=pool) => formatDiscovery({
+    brain:{results:Array.from({length:guide},(_,i)=>({...hit('brain',i+1),line:cap===500?'y'.repeat(5100):'fixture'})),notice:null},
+    sources:{results,notice:null,semanticFiles:new Set(files.map(id=>'sources/'+id+'.md'))},allowance
+  },cap);
+  const full = run(10,10,4);
+  assert.match(full,/Brain guidance \(6\)/);
+  assert.match(full,/Supporting sources \(4\)/);
+  assert.match(full,/Additional source files \(2\)/);
+  assert.match(full,/five.md:1 \(2001-02-03\)/);
+  assert.match(full,/six.md:100 .*Next section/);
+  assert.match(full,/one.md:200 .*more in this file/);
+  assert.doesNotMatch(full,/\[score=|one.md:12:/);
+  assert.equal((full.match(/\[rank=/g)||[]).length,10);
+  const spare = run(10,1,9);
+  assert.match(spare,/Supporting sources \(7\)/);
+  assert.match(spare,/exception much later/);
+  assert.doesNotMatch(spare,/one.md:12:/);
+  assert.match(formatSearchResults(passages,query,'sources',5),/\[score=/);
+  const long=Array.from({length:500},(_,i)=>file(i,i+1,'x'.repeat(5100)+i));
+  const large=run(500,500,167,long);
+  assert(large.length<=150000);
+  assert.match(large,/Locators only \(\d+ of 499 files/);
+  assert.match(large,/trimmed at 5000/);
+  assert.match(large,/Display budget reached/);
+  assert.match(large,/Missing matches do not establish absence/);
 });
