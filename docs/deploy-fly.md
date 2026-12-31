@@ -578,6 +578,8 @@ For local operator scripts, copy `.env.local.example` to `.env.local` and fill t
 
 ## Deploy
 
+In a clean release checkout, use the supported Node and npm versions. Run `npm ci` and `npm run build` before the guard. Its environment loader imports the compiled runtime binding before the test suite starts. Verify the local Monitor assets against the release manifest when enabled.
+
 Production deploys are release-tag-only. Every commit that changes the package
 version must receive its matching annotated `v<version>` tag immediately; do not
 deploy an untagged branch head or a lightweight tag.
