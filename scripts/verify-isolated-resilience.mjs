@@ -132,6 +132,16 @@ try {
   const dump = path.join(root, 'database.dump');
   await exec(path.join(bin, 'pg_dump'), ['--dbname', urlFor(databases[0]), '--format=custom', '--no-owner', '--no-acl', '--schema=brain', '--file', dump], {timeout: 60_000});
   await fs.copyFile(objectPath, path.join(root, 'artifact-export.bin'));
+  // Selecting only the brain schema in pg_dump omits the separate extensions schema.
+  // Prepare the empty target exactly as required by the semantic chunk table.
+  const target = new pg.Client({connectionString: urlFor(databases[1])});
+  await target.connect();
+  try {
+    await target.query('create schema if not exists extensions');
+    await target.query('create extension if not exists vector with schema extensions');
+  } finally {
+    await target.end();
+  }
   await exec(path.join(bin, 'pg_restore'), ['--dbname', urlFor(databases[1]), '--no-owner', '--no-acl', '--exit-on-error', dump], {timeout: 60_000});
   const restored = new PostgresRevisionStore(urlFor(databases[1])); pools.push({end:()=>restored.close()});
   const restoredStore = new RevisionBrainStore(restored);

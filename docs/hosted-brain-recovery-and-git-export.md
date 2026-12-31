@@ -59,6 +59,8 @@ The export is an operator checkpoint, not a sync prerequisite. A failed Git expo
 
 ## Restore rehearsal gate
 
+For a local practice run, use the [isolated rehearsal](../scripts/verify-isolated-resilience.mjs) only with a disposable loopback cluster and synthetic data. Install the matching pgvector files in that isolated environment. A dump restricted to the `brain` schema omits the `extensions.vector` type used by semantic search. The script creates the extension in the empty target before restoring. This exercise omits owners and grants and uses a separate synthetic file for object recovery. It cannot verify provider backups or production access controls.
+
 Before Git is removed even as emergency recovery/history, run and record a restore rehearsal:
 
 1. Confirm the Supabase backup inventory for the production/pilot project.
