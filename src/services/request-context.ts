@@ -1,5 +1,3 @@
-import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import {
   loadRegistry,
   principalFromAuthInfo,
@@ -11,7 +9,7 @@ import {
 import type { RevisionActor } from "../sync/types.js";
 import { currentRolesForPrincipal } from "./access-grants.js";
 
-type ToolExtra = RequestHandlerExtra<ServerRequest, ServerNotification> | undefined;
+export type ToolExtra = import("@modelcontextprotocol/server").ServerContext["http"];
 
 export interface ToolBrainContext {
   brainId: string;

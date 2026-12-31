@@ -1,7 +1,8 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { performance } from "node:perf_hooks";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import type { AuthInfo } from "@modelcontextprotocol/server";
 import { createBrainMcpServer } from "../mcp-server.js";
 import { SERVER_VERSION } from "../constants.js";
 import { classifyPoolerUrl } from "../services/pooler.js";
@@ -210,16 +211,13 @@ async function handleMcp(
     return;
   }
 
-  const server = createBrainMcpServer();
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-  });
+  // Both protocol generations use the same stateless factory. The Node
+  // adapter forwards req.auth and the already size-limited JSON body.
+  const handler = createMcpHandler(createBrainMcpServer, { legacy: "stateless" });
   try {
-    await server.connect(transport);
-    await transport.handleRequest(req, res, parsedBody);
+    await toNodeHandler(handler)(req, res, parsedBody);
   } finally {
-    await transport.close().catch(() => undefined);
-    await server.close().catch(() => undefined);
+    await handler.close();
     logRequestTiming("INFO", "mcp request completed", req, res, startedAt);
   }
 }

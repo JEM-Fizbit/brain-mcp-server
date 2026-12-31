@@ -1,4 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerBrainTool } from "../services/tool-telemetry.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { BrainIdSchema } from "../schemas/tools.js";
 import { activeBrainStore } from "../services/active-brain-store.js";
@@ -8,7 +9,7 @@ import { isSafeRelativePath } from "../source-references/schema.js";
 
 const key = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const request = BrainIdSchema.extend({
-  filenames: z.array(z.string().max(255).endsWith(".md").refine(isSafeRelativePath)).min(1).max(20),
+  filenames: z.array(z.string().max(255).regex(/\.md$/).refine(isSafeRelativePath)).min(1).max(20),
   changed: z.array(z.string().regex(key)).min(1).max(50)
 });
 
@@ -60,9 +61,14 @@ export function traceClaims(input: Page[], changed: string[], skipped: string[] 
 }
 
 export function registerClaimTools(server: McpServer) {
-  server.tool("brain_trace_claims",
-    "Read only. After comparing an original with its replacement or withdrawal, supply changed claim IDs and selected Brain Markdown filenames. Follows [claim:id] and repeated [uses:id] on the same line, including across files. IDs are lowercase letters, digits, dots, hyphens or underscores starting with a letter or digit. LOG, JOURNAL and archive files are reported in excluded_history and never traced. Select at least one current file. Returns review locations.",
-    request.shape, { readOnlyHint: true, openWorldHint: false },
+  registerBrainTool(
+    server,
+    "brain_trace_claims",
+    {
+      description: "Read only. After comparing an original with its replacement or withdrawal, supply changed claim IDs and selected Brain Markdown filenames. Follows [claim:id] and repeated [uses:id] on the same line, including across files. IDs are lowercase letters, digits, dots, hyphens or underscores starting with a letter or digit. LOG, JOURNAL and archive files are reported in excluded_history and never traced. Select at least one current file. Returns review locations.",
+      inputSchema: request,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
     async ({ brain_id, filenames, changed }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);

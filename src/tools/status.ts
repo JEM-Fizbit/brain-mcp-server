@@ -1,7 +1,8 @@
+import { registerBrainTool } from "../services/tool-telemetry.js";
 import { searchAdvice } from "../services/verification.js";
 import { discover, groupedSearchEnabled, type Discovery } from "../semantic/discovery.js";
 import { withSemanticRecall } from "../semantic/hybrid.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { SearchSchema, ListSourcesSchema, ListFilesSchema } from "../schemas/tools.js";
 import {
   MAX_SEARCH_RESULTS,
@@ -20,10 +21,13 @@ import {
 import { resolveToolBrain } from "../services/request-context.js";
 
 export function registerStatusTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_list_files",
-    "List all Brain files with metadata: line count, last modified date, size, and staleness warnings.",
-    ListFilesSchema.shape,
+    {
+      description: "List all Brain files with metadata: line count, last modified date, size, and staleness warnings.",
+      inputSchema: ListFilesSchema,
+    },
     async ({ brain_id }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -61,10 +65,13 @@ export function registerStatusTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_search",
-    'Search by phrase or question. Omit scope for discovery. On enabled hosts this ranks Brain guidance and supporting originals separately using keywords and meaning. Check dates and conflicts. Else defaults to Brain files. Explicit "brain" searches files, "sources" searches originals, "all" mixes both. Operational files require include_operational=true. Default 50 matches total, maximum 500.',
-    SearchSchema.shape,
+    {
+      description: 'Search by phrase or question. Omit scope for discovery. On enabled hosts this ranks Brain guidance and supporting originals separately using keywords and meaning. Check dates and conflicts. Else defaults to Brain files. Explicit "brain" searches files, "sources" searches originals, "all" mixes both. Operational files require include_operational=true. Default 50 matches total, maximum 500.',
+      inputSchema: SearchSchema,
+    },
     async ({ brain_id, query, scope: requested, max_results, include_operational }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -90,10 +97,13 @@ export function registerStatusTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_list_sources",
-    "List files in the sources archive. Optionally filter by a category returned by brain_prepare_ingest for the selected Brain. Use to discover ingested material before calling brain_read_file with scope=\"sources\".",
-    ListSourcesSchema.shape,
+    {
+      description: "List files in the sources archive. Optionally filter by a category returned by brain_prepare_ingest for the selected Brain. Use to discover ingested material before calling brain_read_file with scope=\"sources\".",
+      inputSchema: ListSourcesSchema,
+    },
     async ({ brain_id, category }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);

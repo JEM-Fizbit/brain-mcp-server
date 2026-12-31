@@ -1,7 +1,8 @@
+import { registerBrainTool } from "../services/tool-telemetry.js";
 import { writePolicyForBrain } from "../services/write-policy-runtime.js";
 import { describeCapabilities } from "../services/capabilities.js";
 import { activeBrainStore } from "../services/active-brain-store.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { DescribeBrainSchema, ListBrainsSchema } from "../schemas/tools.js";
 import {
   describeBrainForExtra,
@@ -9,10 +10,13 @@ import {
 } from "../services/request-context.js";
 
 export function registerRegistryTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_list_brains",
-    "List Brains visible to the current principal, including role and template metadata.",
-    ListBrainsSchema.shape,
+    {
+      description: "List Brains visible to the current principal, including role and template metadata.",
+      inputSchema: ListBrainsSchema,
+    },
     async (_args, extra) => {
       try {
         const brains = await listBrainsForExtra(extra);
@@ -28,11 +32,14 @@ export function registerRegistryTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_describe",
-    "Describe one accessible Brain and its versioned operation capabilities, role requirements, effects, custody and preconditions before invoking tools. This read-only discovery does not change content or grant authority.",
-    DescribeBrainSchema.shape,
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    {
+      description: "Describe one accessible Brain and its versioned operation capabilities, role requirements, effects, custody and preconditions before invoking tools. This read-only discovery does not change content or grant authority.",
+      inputSchema: DescribeBrainSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
     async ({ brain_id }, extra) => {
       try {
         const selected = await describeBrainForExtra(brain_id, extra);

@@ -1,4 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerBrainTool } from "../services/tool-telemetry.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import {
   UpdateFileSchema,
   CommitSchema,
@@ -28,10 +29,13 @@ import {
 } from "../services/link-maintenance.js";
 
 export function registerUpdateTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_update_file",
-    "Update curated durable Brain knowledge; route drafts, tasks and temporary material to Capture/project home. Source-backed corrections remain automatic with write_context evidence and a readable retrospective log; no per-fact human approval. For replace, pass expected_revision from brain_read_file (or 'new' for creation); stale or missing reviewed revisions are refused. External sources/, inbox/, and .brain-sync/ paths are reserved for their dedicated workflows. Hosted revisions do not require Git. Filesystem fallback uses its configured operator workflow.",
-    UpdateFileSchema.shape,
+    {
+      description: "Update curated durable Brain knowledge; route drafts, tasks and temporary material to Capture/project home. Source-backed corrections remain automatic with write_context evidence and a readable retrospective log; no per-fact human approval. For replace, pass expected_revision from brain_read_file (or 'new' for creation); stale or missing reviewed revisions are refused. External sources/, inbox/, and .brain-sync/ paths are reserved for their dedicated workflows. Hosted revisions do not require Git. Filesystem fallback uses its configured operator workflow.",
+      inputSchema: UpdateFileSchema,
+    },
     async ({ brain_id, filename, content, mode, old_content, expected_revision, write_context }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -66,10 +70,13 @@ export function registerUpdateTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_delete_file",
-    "Delete a Brain file. Soft-delete — recoverable via brain_restore_file. Refuses the structural files 00_loader.md and NOW.md. Inbound [[wikilinks]] to the file will dangle after deletion.",
-    DeleteFileSchema.shape,
+    {
+      description: "Delete a Brain file. Soft-delete — recoverable via brain_restore_file. Refuses the structural files 00_loader.md and NOW.md. Inbound [[wikilinks]] to the file will dangle after deletion.",
+      inputSchema: DeleteFileSchema,
+    },
     async ({ brain_id, filename }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -100,10 +107,13 @@ export function registerUpdateTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_rename_file",
-    "Rename/move a Brain file (atomic: creates the new path, tombstones the old). Refuses to rename 00_loader.md or NOW.md, or to overwrite a live target. Inbound [[wikilinks]] are updated where unambiguous.",
-    RenameFileSchema.shape,
+    {
+      description: "Rename/move a Brain file (atomic: creates the new path, tombstones the old). Refuses to rename 00_loader.md or NOW.md, or to overwrite a live target. Inbound [[wikilinks]] are updated where unambiguous.",
+      inputSchema: RenameFileSchema,
+    },
     async ({ brain_id, from, to }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -149,10 +159,13 @@ export function registerUpdateTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_restore_file",
-    "Restore a previously-deleted Brain file to its last content (hosted Brain only).",
-    RestoreFileSchema.shape,
+    {
+      description: "Restore a previously-deleted Brain file to its last content (hosted Brain only).",
+      inputSchema: RestoreFileSchema,
+    },
     async ({ brain_id, filename }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -177,10 +190,13 @@ export function registerUpdateTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_commit",
-    "Commit current Brain changes to git, with an optional push to remote.",
-    CommitSchema.shape,
+    {
+      description: "Commit current Brain changes to git, with an optional push to remote.",
+      inputSchema: CommitSchema,
+    },
     async ({ brain_id, message, push }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);

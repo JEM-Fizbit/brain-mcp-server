@@ -1,5 +1,5 @@
 import { registerClaimTools } from "./claims.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { registerContextTools } from "./context.js";
 import { registerUpdateTools } from "./update.js";
 import { registerStatusTools } from "./status.js";

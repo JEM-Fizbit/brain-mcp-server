@@ -15,7 +15,7 @@ export interface OriginalAdapter {
   read(key:string):Promise<Buffer|null>;
   put(key:string,bytes:Buffer,mime:string):Promise<void>;
 }
-const Change=z.object({filename:z.string().refine(v=>isSafeRelativePath(v)&&v.endsWith('.md')&&!v.includes('..')),expectedRevision:z.union([z.literal('new'),z.string().uuid()]),content:z.string().max(MAX_TEXT_BYTES)}).strict();
+const Change=z.object({filename:z.string().refine(v=>isSafeRelativePath(v)&&v.endsWith('.md')&&!v.includes('..')),expectedRevision:z.union([z.literal('new'),z.guid()]),content:z.string().max(MAX_TEXT_BYTES)}).strict();
 const Actor=z.object({provider:z.enum(['local_operator','github','entra','stdio']),id:z.string().min(1).max(200),name:z.string().max(300).optional(),email:z.string().max(320).optional()}).strict();
 const Changes=z.array(Change).min(1).max(20);
 type Change=z.infer<typeof Change>;
@@ -36,7 +36,7 @@ export class IngestionJobs {
     const client=await this.pool.connect();try{await client.query('begin');await client.query("set local lock_timeout='5s'");const result=await fn(client);await client.query('commit');return result;}catch(error){await client.query('rollback');throw error;}finally{client.release();}
   }
   async get(id:string,client:pg.Pool|pg.PoolClient=this.pool,locked=false):Promise<IngestionJob>{
-    z.string().uuid().parse(id);
+    z.guid().parse(id);
     const result=await client.query<IngestionJob>(`select * from brain.ingestion_jobs where id=$1 and owner_ref=$2 and brain_id=$3 ${locked?'for update':''}`,[id,this.ownerRef,this.brainId]);
     if(!result.rows[0])throw new IngestionError('job_not_found_or_wrong_owner');return result.rows[0];
   }

@@ -20,6 +20,12 @@ This file records the local, hosted, and system-tool assumptions for `brain-mcp-
 - Use `npm ci` for a clean reproducible install. Use `npm install` only when intentionally changing dependencies or regenerating `package-lock.json`.
 - The developer Brain Monitor bundles a self-contained Node 26 runtime and rejects Homebrew/external dylib dependencies. `BRAIN_MENUBAR_NODE` selects the source distribution for installation/update; reinstalls otherwise reuse the isolated copy. See [runtime isolation and installation](hosted-cockpit.md#local-runtime-isolation--6-november-2026). Legacy standalone helper/LaunchAgent generators still capture an external Node path and need regeneration when that installation changes.
 
+## MCP SDK v2 compatibility checks
+
+This candidate uses the split v2 server, client and Node adapter with Zod 4. The HTTP and stdio entry points share the registry. Legacy clients can initialise as before. Clients requesting the 2026-07-28 revision can use discovery without persistent HTTP sessions. The [generation tests](../test/mcp-generations.test.mjs) pin each mode, use disposable data, and check tool visibility, roles, stale replacements and timing records. After building, run `node --test test/mcp-generations.test.mjs` with loopback enabled. If local subprocess tests time out under contention, record the original failures and repeat the full set with `node --test --test-concurrency=3`.
+
+Local results alone cannot establish hosted access and role enforcement. Before adoption, review the temporary type declaration for the existing authentication module, run the disposable database integrations, check the [remote-service matrix](protocols/REMOTE_MCP_SERVICE_PATTERN.md#verification-matrix) and verify rollback to the prior artefact. Preserve existing connections and legacy discovery through verification in every active client.
+
 ## System And Hosted Dependencies
 
 | Dependency | Used for | Notes |

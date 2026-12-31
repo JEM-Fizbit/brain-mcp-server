@@ -1,12 +1,8 @@
 import { performance } from "node:perf_hooks";
 import pg from "pg";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type {
-  CallToolResult,
-  ServerNotification,
-  ServerRequest,
-} from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, McpServer, ToolAnnotations } from "@modelcontextprotocol/server";
+import type { z } from "zod";
+import type { ToolExtra } from "./request-context.js";
 import { revisionStoreProvider } from "./active-brain-store.js";
 import { attachPoolErrorLogger } from "./pg-pool.js";
 import { resolveToolBrain } from "./request-context.js";
@@ -20,9 +16,6 @@ import {
 const { Pool } = pg;
 
 export const HOSTED_MCP_LATENCY_EVENT_TYPE = "hosted_mcp_latency";
-
-type ToolExtra = RequestHandlerExtra<ServerRequest, ServerNotification> | undefined;
-type ToolCallbackLike = (argsOrExtra: unknown, maybeExtra?: unknown) => unknown;
 
 let poolCache:
   | {
@@ -128,12 +121,6 @@ function toolReturnedError(result: unknown): result is CallToolResult & { isErro
   return Boolean(result && typeof result === "object" && (result as CallToolResult).isError);
 }
 
-function errorMessage(error: unknown): string | null {
-  if (!error) return null;
-  const message = error instanceof Error ? error.message : String(error);
-  return message.slice(0, 500);
-}
-
 async function telemetryBrainId(args: unknown, extra: ToolExtra): Promise<string | null> {
   try {
     const input = args && typeof args === "object" ? (args as { brain_id?: unknown }) : {};
@@ -196,10 +183,8 @@ async function recordToolLatency(input: {
         JSON.stringify(metadata),
       ]
     );
-  } catch (error) {
-    console.warn(
-      `[tool-telemetry] Could not record hosted MCP latency: ${errorMessage(error)}`
-    );
+  } catch {
+    console.warn("[tool-telemetry] Could not record hosted MCP latency");
   }
 }
 
@@ -218,23 +203,33 @@ function recordToolLatencyBestEffort(input: {
   return undefined;
 }
 
-function wrapToolCallback(toolName: string, callback: ToolCallbackLike): ToolCallbackLike {
-  return async (argsOrExtra: unknown, maybeExtra?: unknown) => {
+/** Register once for both transports. Pass only the SDK's verified HTTP
+ * context to application code and use the same identity for timing. */
+export function registerBrainTool<Shape extends z.ZodRawShape>(
+  server: McpServer,
+  toolName: string,
+  config: { description: string; inputSchema: z.ZodObject<Shape>; annotations?: ToolAnnotations },
+  callback: (args: z.output<z.ZodObject<Shape>>, extra: ToolExtra) => Promise<CallToolResult>,
+): void {
+  // Zod 4 describes stripped fields as allowed on input. Keep the v1
+  // discovery contract for clients while retaining strip-on-parse behaviour.
+  const inputSchema = Object.keys(config.inputSchema.shape).length
+    ? config.inputSchema.meta({ additionalProperties: false })
+    : config.inputSchema;
+  server.registerTool(toolName, { ...config, inputSchema }, async (args, context) => {
+    const extra = context.http;
     const startedAt = performance.now();
     const telemetryContext = createOperationTelemetryContext();
-    const hasArgs = maybeExtra !== undefined;
-    const args = hasArgs ? argsOrExtra : {};
-    const extra = (hasArgs ? maybeExtra : argsOrExtra) as ToolExtra;
-    let result: unknown;
-    let thrown: unknown;
+    let result: CallToolResult | undefined;
+    let threw = false;
 
     try {
       result = await runWithOperationTelemetry(telemetryContext, () =>
-        Promise.resolve(callback(argsOrExtra, maybeExtra))
+        callback(args, extra)
       );
       return result;
     } catch (error) {
-      thrown = error;
+      threw = true;
       throw error;
     } finally {
       const isErrorResult = toolReturnedError(result);
@@ -244,24 +239,11 @@ function wrapToolCallback(toolName: string, callback: ToolCallbackLike): ToolCal
         args,
         extra,
         durationMs: performance.now() - startedAt,
-        ok: !thrown && !isErrorResult,
-        error: thrown ? errorMessage(thrown) : isErrorResult ? "tool_returned_error" : null,
+        ok: !threw && !isErrorResult,
+        error: threw ? "tool_handler_threw" : isErrorResult ? "tool_returned_error" : null,
         dbTelemetry: operationTelemetry.db,
       });
       if (maybeWrite) await maybeWrite;
     }
-  };
-}
-
-export function instrumentToolLatency(server: McpServer): void {
-  const originalTool = server.tool.bind(server) as (name: string, ...rest: unknown[]) => unknown;
-  const patchedTool = (name: string, ...rest: unknown[]) => {
-    const callback = rest[rest.length - 1];
-    if (typeof callback === "function") {
-      rest[rest.length - 1] = wrapToolCallback(name, callback as ToolCallbackLike);
-    }
-    return originalTool(name, ...rest);
-  };
-
-  (server as unknown as { tool: typeof patchedTool }).tool = patchedTool;
+  });
 }

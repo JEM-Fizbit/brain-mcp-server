@@ -1,5 +1,6 @@
+import { registerBrainTool } from "../services/tool-telemetry.js";
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { LogSchema, ReadLogSchema } from "../schemas/tools.js";
 import {
   autoSyncMessage,
@@ -14,18 +15,26 @@ import { authorIdentity, revisionActor, resolveToolBrain } from "../services/req
 import { assertToolRole } from "../services/tool-authority.js";
 
 export function registerLogTools(server: McpServer): void {
-  server.tool("brain_read_change","Read the exact retained before/after text, source evidence and verification result for a Brain change. Read-only; manual review is optional.",
-    {brain_id:z.string().optional(),revision_id:z.string().min(1).max(160)},
-    {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+  registerBrainTool(
+    server,
+    "brain_read_change",
+    {
+      description: "Read the exact retained before/after text, source evidence and verification result for a Brain change. Read-only; manual review is optional.",
+      inputSchema: z.object({brain_id:z.string().optional(),revision_id:z.string().min(1).max(160)}),
+      annotations: {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+    },
     async ({brain_id,revision_id},extra)=>{
       try {const ctx=await resolveToolBrain(brain_id,extra);assertToolRole(ctx,"brain_read_change");
         return {content:[{type:"text" as const,text:await activeBrainStore().readChange(ctx.brainId,revision_id)}]};
       } catch(error) {return {content:[{type:"text" as const,text:String(error)}],isError:true};}
     });
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_log",
-    "Append a concise operation/check receipt to the Brain change log. Source-backed updates already create their own automatic records; do not duplicate them or paste chats, documents, task inventories or diagnostic dumps here.",
-    LogSchema.shape,
+    {
+      description: "Append a concise operation/check receipt to the Brain change log. Source-backed updates already create their own automatic records; do not duplicate them or paste chats, documents, task inventories or diagnostic dumps here.",
+      inputSchema: LogSchema,
+    },
     async ({ brain_id, opType, filesTouched, summary }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -56,10 +65,13 @@ export function registerLogTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_read_log",
-    "Read entries from the newest-first Brain change log. Use limit and offset to page through older entries.",
-    ReadLogSchema.shape,
+    {
+      description: "Read entries from the newest-first Brain change log. Use limit and offset to page through older entries.",
+      inputSchema: ReadLogSchema,
+    },
     async ({ brain_id, limit, offset }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);

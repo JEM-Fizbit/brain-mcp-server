@@ -171,8 +171,8 @@ test("filesystem retries serialize; interrupted audit recovers once without repl
 
 test("actual stdio MCP admits sourced corrections, records local actor and refuses both retired aliases",async t=>{
  const f=await fixture(t);await fs.writeFile(path.join(f.dir,"SOURCE.md"),source);
- const {Client}=await import("@modelcontextprotocol/sdk/client/index.js");
- const {StdioClientTransport}=await import("@modelcontextprotocol/sdk/client/stdio.js");
+ const {Client}=await import("@modelcontextprotocol/client");
+ const {StdioClientTransport}=await import("@modelcontextprotocol/client/stdio");
  const client=new Client({name:"spec023-stdio-fixture",version:"1"});
  const transport=new StdioClientTransport({command:process.execPath,args:[new URL("../dist/index.js",import.meta.url).pathname],stderr:"pipe",
    env:{...process.env,TRANSPORT:"stdio",BRAIN_DIR:f.dir,BRAIN_PLATFORM_CONFIG:f.config,BRAIN_REVISION_STORE:"",BRAIN_EXPERIMENTAL_REVISION_STORE_FILE:"",BRAIN_WRITE_POLICY_CONFIG:"",BRAIN_AUTO_SYNC:"0",BRAIN_AUTO_PUSH:"0",BRAIN_LOAD_LOCAL_ENV:"0",BRAIN_MONITOR_CONFIG_FILE:""}});

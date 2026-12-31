@@ -9,9 +9,9 @@ import {HostedIngestion,validateSessionManifest,sessionOwner,hostedIngestionAvai
 import {IngestionJobs} from '../dist/ingestion/jobs.js';
 import {sha256} from '../dist/ingestion/local.js';
 import {SupabaseIngestionAdapter} from '../dist/ingestion/supabase.js';
-import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
-import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {McpServer} from '@modelcontextprotocol/server';
+import {Client} from '@modelcontextprotocol/client';
+import {InMemoryTransport} from '@modelcontextprotocol/client';
 import {registerSourceIngestionTools} from '../dist/tools/source-ingestion.js';
 import {parseLogEntries} from '../dist/services/log.js';
 import {changeLogPage} from '../dist/monitor/change-log.js';

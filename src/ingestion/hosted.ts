@@ -17,7 +17,7 @@ import { attachPoolErrorLogger } from '../services/pg-pool.js';
 import { instrumentPostgresPool } from '../services/operation-telemetry.js';
 
 export const MAX_SESSION_TEXT_BYTES = 256 * 1024;
-export const SourceChangeSchema = z.object({filename:z.string().min(1).max(500),expectedRevision:z.union([z.literal('new'),z.string().uuid()]),content:z.string().max(MAX_SESSION_TEXT_BYTES)}).strict();
+export const SourceChangeSchema = z.object({filename:z.string().min(1).max(500),expectedRevision:z.union([z.literal('new'),z.guid()]),content:z.string().max(MAX_SESSION_TEXT_BYTES)}).strict();
 export type SourceChange = z.infer<typeof SourceChangeSchema>;
 export interface UploadAdapter {
   bucket:string;

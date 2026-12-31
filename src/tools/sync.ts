@@ -1,4 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerBrainTool } from "../services/tool-telemetry.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import {
   ListConflictsSchema,
   ResolveConflictSchema,
@@ -29,10 +30,13 @@ function formatConflict(conflict: ConflictRecord): string {
 }
 
 export function registerSyncTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_sync_status",
-    "Show hosted sync status for the selected Brain: provider, hosted file count, open conflict count, and latest hosted cursor. Filesystem-only local Brain mode reports that no hosted sync state is configured.",
-    SyncStatusSchema.shape,
+    {
+      description: "Show hosted sync status for the selected Brain: provider, hosted file count, open conflict count, and latest hosted cursor. Filesystem-only local Brain mode reports that no hosted sync state is configured.",
+      inputSchema: SyncStatusSchema,
+    },
     async ({ brain_id }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -54,10 +58,13 @@ export function registerSyncTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_list_conflicts",
-    "List sync conflicts for the selected Brain. Defaults to open conflicts. Use this before resolving sync divergence; conflict resolution is intentionally explicit and separate.",
-    ListConflictsSchema.shape,
+    {
+      description: "List sync conflicts for the selected Brain. Defaults to open conflicts. Use this before resolving sync divergence; conflict resolution is intentionally explicit and separate.",
+      inputSchema: ListConflictsSchema,
+    },
     async ({ brain_id, status }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -81,10 +88,13 @@ export function registerSyncTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_resolve_conflict",
-    "Resolve an open sync conflict by writing reviewed replacement Markdown content as the new hosted head, then marking the conflict resolved. Use brain_list_conflicts first and do not use this to hide unreviewed divergence.",
-    ResolveConflictSchema.shape,
+    {
+      description: "Resolve an open sync conflict by writing reviewed replacement Markdown content as the new hosted head, then marking the conflict resolved. Use brain_list_conflicts first and do not use this to hide unreviewed divergence.",
+      inputSchema: ResolveConflictSchema,
+    },
     async ({ brain_id, conflict_id, content, expected_revision }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);

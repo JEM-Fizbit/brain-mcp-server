@@ -1,6 +1,7 @@
+import { registerBrainTool } from "../services/tool-telemetry.js";
 import { assertOperationSupported, describeCapabilities, capabilityFailure } from "../services/capabilities.js";
 import { activeBrainStore } from "../services/active-brain-store.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { ScanInboxSchema } from "../schemas/tools.js";
 import { scanInbox } from "../services/inbox.js";
 import { resolveToolBrain } from "../services/request-context.js";
@@ -12,11 +13,14 @@ function formatSize(bytes: number): string {
 }
 
 export function registerInboxTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_scan_inbox",
-    "List files pending in a filesystem-backed Brain inbox. Hosted Postgres deployments use their documented operator ingestion workflow. Returns filenames, sizes, and dates when an inbox is available.",
-    ScanInboxSchema.shape,
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    {
+      description: "List files pending in a filesystem-backed Brain inbox. Hosted Postgres deployments use their documented operator ingestion workflow. Returns filenames, sizes, and dates when an inbox is available.",
+      inputSchema: ScanInboxSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
     async ({ brain_id }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);

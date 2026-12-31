@@ -1,3 +1,4 @@
+import { ObservedTimeSchema } from "./observed-time.js";
 import { z } from "zod";
 
 export const BrainIdSchema = z.object({
@@ -62,7 +63,7 @@ export const WriteContextSchema = z.object({
   maintenance:z.object({kind:z.enum(["content_gap","source_ingestion","link_repair","lint_finding"]),brain_target:z.string().min(1).max(500)}).strict().optional(),
   evidence:z.array(z.object({
     brain_id:z.string(),reference:z.string().min(1).max(2000),
-    observed_at:z.string().datetime({offset:true}),
+    observed_at:ObservedTimeSchema,
     method:z.enum(["hosted_source","connector_read","local_read","user_instruction"]),
     verification:z.enum(["agent_observed","retrieved"]),
     revision:z.string().optional(),sha256:z.string().regex(/^[a-f0-9]{64}$/).optional(),

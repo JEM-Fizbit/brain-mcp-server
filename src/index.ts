@@ -1,4 +1,4 @@
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { BRAIN_DIR } from "./constants.js";
 import { createBrainMcpServer } from "./mcp-server.js";
 
@@ -9,10 +9,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const server = createBrainMcpServer();
-  const transport = new StdioServerTransport();
+  serveStdio(createBrainMcpServer, { legacy: "serve" });
   console.error(`[brain-mcp-server] Starting with BRAIN_DIR: ${BRAIN_DIR}`);
-  await server.connect(transport);
   console.error("[brain-mcp-server] Connected via stdio");
 }
 

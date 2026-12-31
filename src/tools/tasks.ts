@@ -1,6 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
+import { registerBrainTool } from "../services/tool-telemetry.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { CaptureItemSchema, ReportItemSchema } from "../schemas/tools.js";
 import {
   autoSyncMessage,
@@ -21,7 +20,7 @@ import { assertToolRole } from "../services/tool-authority.js";
 import { policyFailure, assertCapturePolicy, internalWriteContext } from "../services/write-policy.js";
 import { writePolicyForBrain } from "../services/write-policy-runtime.js";
 
-type ToolExtra = RequestHandlerExtra<ServerRequest, ServerNotification> | undefined;
+type ToolExtra = import("../services/request-context.js").ToolExtra;
 interface CaptureToolArgs extends IntakeItem {
   scope?:string;
   brain_target?:string;
@@ -99,17 +98,23 @@ async function captureItem(
 }
 
 export function registerTaskTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_capture_item",
-    "Policy-scoped Brain maintenance only where configured. General JEM intake is retired: use capture-personal. ERS general work uses ERS Capture/Asana. Read brain_describe for the selected Brain; a refusal saves nothing.",
-    CaptureItemSchema.shape,
+    {
+      description: "Policy-scoped Brain maintenance only where configured. General JEM intake is retired: use capture-personal. ERS general work uses ERS Capture/Asana. Read brain_describe for the selected Brain; a refusal saves nothing.",
+      inputSchema: CaptureItemSchema,
+    },
     captureItem
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_report_item",
-    "Compatibility alias for brain_capture_item with identical per-Brain restrictions. Never a bypass for retired general intake.",
-    ReportItemSchema.shape,
+    {
+      description: "Compatibility alias for brain_capture_item with identical per-Brain restrictions. Never a bypass for retired general intake.",
+      inputSchema: ReportItemSchema,
+    },
     captureItem
   );
 }

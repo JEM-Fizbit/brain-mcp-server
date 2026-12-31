@@ -482,7 +482,8 @@ test("hosted MCP server records tool latency without payload content", async () 
     "utf-8"
   );
 
-  assert.match(server, /instrumentToolLatency\(server\)/);
+  assert.match(server, /registerAllTools\(server\)/);
+  assert.match(telemetry, /server\.registerTool\(toolName, \{ \.\.\.config, inputSchema \}/);
   assert.match(telemetry, /hosted_mcp_latency/);
   assert.match(telemetry, /hosted_mcp_server/);
   assert.match(telemetry, /server_tool/);

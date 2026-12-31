@@ -1,16 +1,20 @@
+import { registerBrainTool } from "../services/tool-telemetry.js";
 import { assertOperationSupported, capabilityFailure } from "../services/capabilities.js";
 import { activeBrainStore } from "../services/active-brain-store.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { SemanticIndexSchema, SemanticSearchSchema } from "../schemas/tools.js";
 import { resolveToolBrain } from "../services/request-context.js";
 import { assertToolRole } from "../services/tool-authority.js";
 import { activeSemantic } from "../semantic/active.js";
 
 export function registerSemanticTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_semantic_index",
-    "Reconcile the hosted semantic index for one Brain now: embed changed Brain files and source texts, drop rows for deleted ones, and report coverage. The index also reconciles in the background, so this is only needed after a bulk change.",
-    SemanticIndexSchema.shape,
+    {
+      description: "Reconcile the hosted semantic index for one Brain now: embed changed Brain files and source texts, drop rows for deleted ones, and report coverage. The index also reconciles in the background, so this is only needed after a bulk change.",
+      inputSchema: SemanticIndexSchema,
+    },
     async ({ brain_id }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -26,11 +30,14 @@ export function registerSemanticTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_semantic_search",
-    "Meaning-based search across this Brain's files and source texts: finds passages that answer a natural-language question even when they use different words. Read-only. brain_search already fuses these matches with keyword results; use this tool to see semantic matches alone with their passages.",
-    SemanticSearchSchema.shape,
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    {
+      description: "Meaning-based search across this Brain's files and source texts: finds passages that answer a natural-language question even when they use different words. Read-only. brain_search already fuses these matches with keyword results; use this tool to see semantic matches alone with their passages.",
+      inputSchema: SemanticSearchSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
     async ({ brain_id, query, top_k }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);

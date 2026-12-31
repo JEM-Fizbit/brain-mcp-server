@@ -1,7 +1,6 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { SERVER_VERSION } from "./constants.js";
 import { registerAllTools } from "./tools/index.js";
-import { instrumentToolLatency } from "./services/tool-telemetry.js";
 
 const SERVER_INSTRUCTIONS = `This server exposes one or more durable Markdown AI Brains: stable knowledge, \
 navigation hubs, operational context, and ingested source archives.
@@ -31,7 +30,6 @@ export function createBrainMcpServer(): McpServer {
     { instructions: SERVER_INSTRUCTIONS },
   );
 
-  instrumentToolLatency(server);
   registerAllTools(server);
   return server;
 }

@@ -1,3 +1,4 @@
+import { ObservedTimeSchema } from "../schemas/observed-time.js";
 import { z } from "zod";
 
 export const SOURCE_REFERENCE_SCHEMA = "brain.source-reference/v1" as const;
@@ -16,7 +17,7 @@ export function isSafeRelativePath(value: string): boolean {
 }
 
 const SafeIdSchema = z.string().trim().regex(SAFE_ID_RE);
-const StableUuidSchema = z.string().uuid();
+const StableUuidSchema = z.guid();
 const SafeRelativePathSchema = z
   .string()
   .trim()
@@ -47,7 +48,7 @@ export const SourceReferenceArtifactSchema = z
     contentSha256: z.string().regex(SHA256_RE).optional(),
     mimeType: z.string().trim().min(1).max(200).optional(),
     byteSize: z.number().int().nonnegative().optional(),
-    observedAt: z.string().datetime({ offset: true }).optional(),
+    observedAt: ObservedTimeSchema.optional(),
   })
   .strict()
   .superRefine((artifact, context) => {

@@ -16,7 +16,7 @@ test("every registered Brain tool has exactly one declared minimum role", async 
   const names = new Set();
   for (const file of files) {
     const source = await fs.readFile(path.join(repo, "src", "tools", file), "utf-8");
-    for (const match of source.matchAll(/server\.tool\(\s*[\r\n ]*"(brain_[a-z_]+)"/g)) {
+    for (const match of source.matchAll(/registerBrainTool\(\s*server,\s*["'](brain_[a-z_]+)["']/g)) {
       names.add(match[1]);
     }
   }

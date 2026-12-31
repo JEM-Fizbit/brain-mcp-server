@@ -1,8 +1,9 @@
+import { registerBrainTool } from "../services/tool-telemetry.js";
 import { writePolicyForBrain } from "../services/write-policy-runtime.js";
 import { hostedIngestionAvailable } from "../ingestion/hosted-config.js";
 import { assertOperationSupported, describeCapabilities, capabilityFailure } from "../services/capabilities.js";
 import { activeBrainStore } from "../services/active-brain-store.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import {
   IngestSchema,
   IngestCompleteSchema,
@@ -26,16 +27,19 @@ import { authorIdentity, resolveToolBrain } from "../services/request-context.js
 import { assertToolRole } from "../services/tool-authority.js";
 
 export function registerIngestTools(server: McpServer): void {
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_prepare_ingest",
-    "Read-only ingestion preflight. Call this before any source or Brain-content write. It reports the selected Brain's backend, exact source categories, current file inventory, supported operations, and the authoritative completion/verification path.",
-    PrepareIngestSchema.shape,
     {
+      description: "Read-only ingestion preflight. Call this before any source or Brain-content write. It reports the selected Brain's backend, exact source categories, current file inventory, supported operations, and the authoritative completion/verification path.",
+      inputSchema: PrepareIngestSchema,
+      annotations: {
       title: "Prepare Brain ingestion",
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false,
+    },
     },
     async ({ brain_id, source_label }, extra) => {
       try {
@@ -86,9 +90,11 @@ export function registerIngestTools(server: McpServer): void {
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_ingest",
-    `Filesystem source-ingest mutation plus backward-compatible read-only analysis. Always call brain_prepare_ingest first. If preflight reports a Postgres backend, do not call this mutation path; use the selected Brain's operator source workflow before any Brain-content write.
+    {
+      description: `Filesystem source-ingest mutation plus backward-compatible read-only analysis. Always call brain_prepare_ingest first. If preflight reports a Postgres backend, do not call this mutation path; use the selected Brain's operator source workflow before any Brain-content write.
 
 LARGE DOCUMENTS (over 500 words or non-text files):
 1. Follow brain_prepare_ingest and the per-Brain operations guide named by brain_load_context
@@ -101,7 +107,8 @@ SHORT TEXT (under 500 words): Pass source_content directly with dry_run=false.
 Use only a source category returned by brain_prepare_ingest for the selected Brain. Follow that Brain's operations guide for source authority, backlinks, output capture, and inbox cleanup.
 
 NEVER pass large text, raw binary, base64, or hex as source_content.`,
-    IngestSchema.shape,
+      inputSchema: IngestSchema,
+    },
     async ({ brain_id, source_content, source_path, source_label, category, dry_run }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
@@ -172,10 +179,13 @@ NEVER pass large text, raw binary, base64, or hex as source_content.`,
     }
   );
 
-  server.tool(
+  registerBrainTool(
+    server,
     "brain_ingest_complete",
-    "Complete a filesystem-backed ingest after source custody and reviewed Brain updates. Always call brain_prepare_ingest first. Postgres-backed Brains complete source provenance and inbox cleanup through their operator workflow; hosted Brain revision logging remains available through brain_log.",
-    IngestCompleteSchema.shape,
+    {
+      description: "Complete a filesystem-backed ingest after source custody and reviewed Brain updates. Always call brain_prepare_ingest first. Postgres-backed Brains complete source provenance and inbox cleanup through their operator workflow; hosted Brain revision logging remains available through brain_log.",
+      inputSchema: IngestCompleteSchema,
+    },
     async ({ brain_id, source_label, category, original_file, md_file, files_touched, inbox_file }, extra) => {
       try {
         const ctx = await resolveToolBrain(brain_id, extra);
