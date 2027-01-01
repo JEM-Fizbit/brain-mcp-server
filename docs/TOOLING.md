@@ -13,8 +13,8 @@ This file records the local, hosted, and system-tool assumptions for `brain-mcp-
 | npm | `11.21.3` | `package.json` `packageManager` |
 | TypeScript | repo dependency | `package-lock.json` |
 
-- Use Node 26 for local development, CI-style checks, Docker builds, Fly deploy parity, and generated LaunchAgent/menu-bar paths. `npm run deploy:guarded` refuses to run its release test gate on any other major.
-- To move to a new major, change `engines.node`, the shared `Dockerfile` base, `@types/node` and `packageManager` together; `test/release-contract.test.mjs` fails if they disagree. Then reinstall the developer Monitor runtime with `BRAIN_MENUBAR_NODE`.
+- Use the supported Node range above for local development, CI, Docker builds, Fly release checks and generated LaunchAgent/menu-bar paths.
+- To move to a new major, change `engines.node`, the lockfile and the shared `Dockerfile` base together. `test/release-contract.test.mjs` checks the Node range, lockfile engine and Docker stages. Review `@types/node` and `packageManager` separately. Then reinstall the developer Monitor runtime with `BRAIN_MENUBAR_NODE`.
 - The Mac's default shell may have a newer Node/npm. Do not treat that as the supported Brain MCP baseline unless the Docker/Fly path is deliberately revalidated.
 - This is an npm project. `package-lock.json` is the lockfile; do not introduce pnpm, yarn, Bun, or a monorepo runner as tooling cleanup.
 - Use `npm ci` for a clean reproducible install. Use `npm install` only when intentionally changing dependencies or regenerating `package-lock.json`.
