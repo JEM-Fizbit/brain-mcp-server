@@ -5,7 +5,8 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 import {monitorOrigin} from './lib/monitor-client.mjs';
-import {assertPortableNodeLinks, MONITOR_NODE_MAJOR} from './lib/monitor-package.mjs';
+import {assertNodeRuntime} from './lib/node-runtime.mjs';
+import {assertPortableNodeLinks} from './lib/monitor-package.mjs';
 const exec=promisify(execFile),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const fixture=process.argv.includes('--fixture');
 const env=process.env;
@@ -26,8 +27,6 @@ const output=path.resolve(env.BRAIN_MONITOR_OUTPUT || path.join(root,'monitor-pa
 await fs.mkdir(output,{recursive:false});
 const app=path.join(output,'Brain Monitor.app'),contents=path.join(app,'Contents'),resources=path.join(contents,'Resources');
 const node=env.BRAIN_MONITOR_NODE || process.execPath;
-const nodeVersion=(await exec(node,['--version'],{env:{PATH:'/usr/bin:/bin'}})).stdout.trim();
-if(nodeVersion.split('.')[0]!==`v${MONITOR_NODE_MAJOR}`)throw Error(`Bundled runtime must be Node ${MONITOR_NODE_MAJOR}`);
 const arch=(await exec(node,['-p','process.arch'],{env:{PATH:'/usr/bin:/bin'}})).stdout.trim();
 if(!['arm64','x64'].includes(arch))throw Error('Supported macOS architecture required');
 const release={bundle_id:bundleId,origin,brain_id:brainId,app_version:pkg.version,build,source_revision:source,update_mode:mode,arch};
@@ -63,6 +62,8 @@ await fs.chmod(path.join(resources,'runtime','node'),0o755);
 // Homebrew Node links to external libraries and cannot be used in a portable app.
 const links=(await exec('/usr/bin/otool',['-L',path.join(resources,'runtime','node')])).stdout;
 if(!fixture)assertPortableNodeLinks(links);
+const bundledNode=path.join(resources,'runtime','node');
+assertNodeRuntime((await exec(bundledNode,['--version'])).stdout.trim());
 for(const name of ['monitor-client.mjs','lib/monitor-client.mjs'])await fs.copyFile(path.join(root,'scripts',name),path.join(resources,'scripts',name));
 await fs.writeFile(path.join(resources,'monitor-release.json'),JSON.stringify(release,null,2)+'\n');
 await fs.writeFile(path.join(contents,'Info.plist'),`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>

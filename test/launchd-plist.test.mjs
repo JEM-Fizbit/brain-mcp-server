@@ -51,7 +51,7 @@ const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "brain-launchd-test-"));
 
 // Native fixture with only system-library dependencies; never download a runtime
 // or depend on the developer's Homebrew installation in installer tests.
-async function portableNodeFixture(root, version = "v26.14.0") {
+async function portableNodeFixture(root, version = "v26.15.1") {
   const node = path.join(root, "bin", "node");
   await fs.mkdir(path.dirname(node), { recursive: true });
   const source = path.join(root, "node.c");
@@ -59,6 +59,7 @@ async function portableNodeFixture(root, version = "v26.14.0") {
 #include <string.h>
 int main(int argc, char **argv) {
   if (argc > 1 && strcmp(argv[1], "--version") == 0) puts("${version}");
+  else if (argc > 2 && strcmp(argv[2], "process.arch") == 0) puts("${process.arch}");
   else puts("{\\\"version\\\":\\\"${version}\\\",\\\"arch\\\":\\\"${process.arch}\\\"}");
   return 0;
 }\n`);
@@ -597,11 +598,11 @@ test("menu-bar runtime survives removal of its source and can reinstall without 
   assert.equal(config.syncProcess.launchPath, nodePath);
   assert.equal(config.cockpitProcess.launchPath, nodePath);
   assert.equal(config.nodeRuntime.dependencies, "system_only");
-  assert.equal(config.nodeRuntime.version, "v26.14.0");
+  assert.equal(config.nodeRuntime.version, "v26.15.1");
   assert.match(config.nodeRuntime.sha256, /^[a-f0-9]{64}$/);
   assert.equal((await fs.lstat(nodePath)).isSymbolicLink(), false);
   await fs.rm(sourceRoot, {recursive: true});
-  assert.equal((await exec(nodePath, ["--version"], {env: {PATH: "/usr/bin:/bin"}})).stdout.trim(), "v26.14.0");
+  assert.equal((await exec(nodePath, ["--version"], {env: {PATH: "/usr/bin:/bin"}})).stdout.trim(), "v26.15.1");
   // A later reinstall reuses the owned copy and retained licence by default.
   await exec(process.execPath, [menuBarScriptPath], {env: {...env, BRAIN_MENUBAR_NODE: ""}});
   assert.equal(JSON.parse(await fs.readFile(configPath, "utf8")).nodeRuntime.sha256, config.nodeRuntime.sha256);
@@ -612,8 +613,17 @@ test("invalid runtime upgrades preserve the existing installed binary", async ()
   const nodePath = path.join(tmpRoot, "runtime-validation", "runtime", "node");
   await installPortableNodeRuntime({nodePath, sourcePath: portableNodeSource});
   const original = await fs.readFile(nodePath);
+  const stale = await portableNodeFixture(path.join(tmpRoot, "stale-node"), "v26.15.0");
+  await assert.rejects(installPortableNodeRuntime({nodePath, sourcePath: stale}), /Unsupported Node/);
+  assert.deepEqual(await fs.readFile(nodePath), original);
+  await assert.rejects(exec(process.execPath, ["scripts/build-monitor-package.mjs", "--fixture"], {env:{
+    PATH: process.env.PATH, HOME: os.homedir(), BRAIN_MONITOR_NODE: stale,
+    BRAIN_MONITOR_ORIGIN: "https://brain.example", BRAIN_MONITOR_BRAIN_ID: "test-brain",
+    BRAIN_MONITOR_BUNDLE_ID: "com.example.monitor", BRAIN_MONITOR_BUILD: "1",
+    BRAIN_MONITOR_OUTPUT: path.join(tmpRoot, "rejected-package")
+  }}), /Unsupported Node/);
   const wrongMajor = await portableNodeFixture(path.join(tmpRoot, "wrong-node-major"), "v24.0.0");
-  await assert.rejects(installPortableNodeRuntime({nodePath, sourcePath: wrongMajor}), /Node 26/);
+  await assert.rejects(installPortableNodeRuntime({nodePath, sourcePath: wrongMajor}), /Unsupported Node v24/);
   assert.deepEqual(await fs.readFile(nodePath), original);
   // A non-portable dylib is refused before execution, even if still present.
   const linkedRoot = path.join(tmpRoot, "linked-node");

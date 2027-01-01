@@ -1,8 +1,12 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26-slim AS deps
+FROM node:26-slim AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY scripts/lib/node-runtime.mjs ./scripts/lib/
+RUN node scripts/lib/node-runtime.mjs
+
+FROM base AS deps
 RUN npm ci
 
 FROM deps AS build
@@ -10,8 +14,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:26-slim AS runtime
-WORKDIR /app
+FROM base AS runtime
 ENV NODE_ENV=production
 ARG GIT_SHA=unknown
 ARG APP_VERSION=unknown
@@ -23,7 +26,6 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /data
 
-COPY package.json package-lock.json ./
 RUN npm ci --omit=dev \
   && npm cache clean --force
 

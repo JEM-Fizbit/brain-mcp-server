@@ -21,6 +21,14 @@ pass with zero conflicts. ERS remains v1.16.4. No schema, credential, service
 size or alarm-threshold change. The Monitor retains pre-release observations.
 [Full method, quality checks and limits](specs/027-hosted-semantic-retrieval.md#search-latency-repair--12-december-2026).
 
+## Minimum Node release for new builds
+
+Use Node 26.15.1 or later in 26.x for the [security fix](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+The guarded release and the common Docker base read the same minimum from
+`package.json`. The base checks the actual Node version before installing
+dependencies. At release, verify the running image against the build record.
+Updating the local Monitor leaves deployed images unchanged.
+
 ## Node 26 LTS runtime — v1.19.0, 6 December 2026
 
 `jem-brain-mcp` runs [annotated v1.19.0](https://github.com/JEM-Fizbit/brain-mcp-server/tree/v1.19.0)

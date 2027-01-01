@@ -12,7 +12,6 @@ import {
   buildProvenanceRecord,
   buildReleaseTestEnv,
 } from "../scripts/lib/release-contract.mjs";
-import { MONITOR_NODE_MAJOR } from "../scripts/lib/monitor-package.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -272,15 +271,23 @@ test("guarded deploy refuses a credential target from a different checkout",()=>
  assert.throws(()=>assertFlyAppBinding('app = "one-brain"\napp = "other-brain"','one-brain'),/target app/);
 });
 
-test("release gate runs only on the declared Node major", () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-  const major = Number(/^>=(\d+) </.exec(pkg.engines.node)[1]);
-  assert.equal(assertReleaseRuntime({ engines: pkg.engines, nodeVersion: `${major}.1.0` }), major);
-  assert.throws(() => assertReleaseRuntime({ engines: pkg.engines, nodeVersion: `${major - 4}.23.4` }), /supported baseline is Node/);
-  assert.throws(() => assertReleaseRuntime({ engines: { node: ">=22" }, nodeVersion: "22.0.0" }), /must name one major/);
-  const dockerfile = fs.readFileSync(path.join(repoRoot, "Dockerfile"), "utf8");
-  const images = [...dockerfile.matchAll(/^FROM node:(\d+)-slim/gm)].map((m) => Number(m[1]));
-  assert.ok(images.length >= 2);
-  assert.ok(images.every((image) => image === major), "Dockerfile node images must match engines.node");
-  assert.equal(MONITOR_NODE_MAJOR, major, "the bundled Monitor runtime must match engines.node");
+test("release checks and both image stages use the same patched Node range", () => {
+  const read = file => fs.readFileSync(path.join(repoRoot, file), "utf8");
+  const { engines } = JSON.parse(read("package.json"));
+  assert.deepEqual(JSON.parse(read("package-lock.json")).packages[""].engines, engines);
+  const check = nodeVersion => assertReleaseRuntime({ engines, nodeVersion });
+  for (const version of ["26.14.0", "26.15.0", "26.15.1-rc.1", "26.15", "22.23.4", "27.0.0"]) {
+    assert.throws(() => check(version), /Unsupported Node/);
+  }
+  for (const version of ["v26.15.1", "26.15.2", "26.16.0"]) assert.equal(check(version), 26);
+  assert.throws(() => assertReleaseRuntime({ engines: { node: ">=22" } }), /must name one major/);
+
+  const dockerfile = read("Dockerfile");
+  assert.deepEqual(dockerfile.match(/^FROM .+$/gm), [
+    "FROM node:26-slim AS base", "FROM base AS deps", "FROM deps AS build", "FROM base AS runtime"
+  ]);
+  assert.match(read(".dockerignore"), /^!scripts\/lib\/node-runtime\.mjs$/m);
+  const base = dockerfile.split("FROM base AS deps")[0];
+  assert.match(base, /COPY scripts\/lib\/node-runtime.mjs .*\nRUN node scripts\/lib\/node-runtime.mjs/);
+  assert.doesNotMatch(base, /npm ci/);
 });

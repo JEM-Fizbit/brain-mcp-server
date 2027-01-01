@@ -603,6 +603,17 @@ npm run sync:menubar:install
 
 The installer bundles a self-contained Node 26 runtime at
 `Contents/Resources/runtime/node`; it never launches a Homebrew executable.
+
+The minimum is 26.15.1 following the [Node security advisory](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+Both Monitor builders check the copied executable against the same `package.json`
+range as the local release gate and Docker base. When a security fix raises
+that minimum, update the range, lockfile and boundary tests together.
+A running Monitor needs an explicit update and restart. Back up the app securely,
+preserve the original owner profiles and verify the signed checksums before
+local signing. After restart verify the installed hash, signature, new process
+paths and fresh sync, Doctor, heartbeat and Cockpit results for each profile.
+A retained report from before the restart cannot establish recovery.
+
 For the first install or a runtime update, set `BRAIN_MENUBAR_NODE` to the
 `bin/node` of an official Node 26 macOS distribution for the current architecture.
 Its `LICENSE` is copied to `Contents/Resources/ThirdPartyNotices/Node.txt`;

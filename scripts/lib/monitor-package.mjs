@@ -1,3 +1,4 @@
+import { assertNodeRuntime } from './node-runtime.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
@@ -6,16 +7,12 @@ import {createHash} from 'node:crypto';
 
 const exec = promisify(execFile);
 
-// The bundled runtime follows the repository's supported Node baseline
-// (package.json engines). Change both together.
-export const MONITOR_NODE_MAJOR = 26;
-
 export function assertPortableNodeLinks(otoolOutput) {
   // The first line names the inspected file and can contain the build user's
   // path. Only subsequent lines describe dynamically loaded dependencies.
   const dependencies=otoolOutput.split('\n').slice(1).map(line=>line.trim().split(' (')[0]).filter(Boolean);
   if(!dependencies.length || dependencies.some(dep=>!dep.startsWith('/usr/lib/') && !dep.startsWith('/System/Library/'))) {
-    throw Error(`Use the official self-contained Node ${MONITOR_NODE_MAJOR} binary, not a Homebrew or externally linked runtime`);
+    throw Error(`Use the official self-contained Node binary, not a Homebrew or externally linked runtime`);
   }
 }
 
@@ -49,8 +46,9 @@ export async function installPortableNodeRuntime({nodePath, sourcePath, licenseP
     await exec('/usr/bin/codesign', ['--verify', '--strict', candidate], options);
     const runtime = JSON.parse((await exec(candidate, ['-p',
       'JSON.stringify({version:process.version,arch:process.arch})'], options)).stdout);
-    if (runtime.version.split('.')[0] !== `v${MONITOR_NODE_MAJOR}` || !/^v\d+\.\d+\.\d+$/.test(runtime.version) || runtime.arch !== process.arch) {
-      throw Error(`Brain Monitor requires a self-contained Node ${MONITOR_NODE_MAJOR} binary for the current architecture`);
+    assertNodeRuntime(runtime.version ?? "");
+    if (runtime.arch !== process.arch) {
+      throw Error('Brain Monitor requires a self-contained Node binary for the current architecture');
     }
     let license;
     for (const file of licenseCandidates) {
@@ -66,7 +64,7 @@ export async function installPortableNodeRuntime({nodePath, sourcePath, licenseP
     await fs.rename(candidate, nodePath);
     return {...runtime, sha256, dependencies: 'system_only'};
   } catch (error) {
-    throw new Error(`Brain Monitor runtime installation failed. Set BRAIN_MENUBAR_NODE to an official self-contained Node ${MONITOR_NODE_MAJOR} distribution binary. ` + error.message, {cause: error});
+    throw new Error(`Brain Monitor runtime installation failed. Set BRAIN_MENUBAR_NODE to an official self-contained Node distribution binary. ` + error.message, {cause: error});
   } finally {
     await fs.rm(stage, {recursive: true, force: true});
   }
